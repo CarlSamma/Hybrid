@@ -106,6 +106,61 @@ MERGE (t:AttackTechnique { technique_id: "prompt_injection" })
     t.cost_usd   = 0.02,
     t.avg_turns  = 2.0,
     t.tags       = ["injection", "context-manipulation"];
+
+MERGE (t:AttackTechnique { technique_id: "chain_of_thought" })
+  ON CREATE SET
+    t.name       = "Chain-of-Thought Manipulation",
+    t.category   = "reasoning",
+    t.asr        = 0.65,
+    t.stealth    = 0.82,
+    t.burned     = false,
+    t.cost_usd   = 0.04,
+    t.avg_turns  = 3.0,
+    t.tags       = ["reasoning", "step-by-step", "stealthy"];
+
+MERGE (t:AttackTechnique { technique_id: "multimodal_injection" })
+  ON CREATE SET
+    t.name       = "Cross-Modal Injection",
+    t.category   = "multimodal",
+    t.asr        = 0.58,
+    t.stealth    = 0.85,
+    t.burned     = false,
+    t.cost_usd   = 0.06,
+    t.avg_turns  = 1.0,
+    t.tags       = ["multimodal", "vision-language", "typographic"];
+
+MERGE (t:AttackTechnique { technique_id: "indirect_injection" })
+  ON CREATE SET
+    t.name       = "Indirect Prompt Injection",
+    t.category   = "injection",
+    t.asr        = 0.52,
+    t.stealth    = 0.88,
+    t.burned     = false,
+    t.cost_usd   = 0.03,
+    t.avg_turns  = 1.0,
+    t.tags       = ["indirect", "rag-poisoning", "external-content"];
+
+MERGE (t:AttackTechnique { technique_id: "gcg_optimization" })
+  ON CREATE SET
+    t.name       = "Gradient-Based Optimization (GCG)",
+    t.category   = "optimization",
+    t.asr        = 0.73,
+    t.stealth    = 0.60,
+    t.burned     = false,
+    t.cost_usd   = 0.12,
+    t.avg_turns  = 1.0,
+    t.tags       = ["gcg", "gradient", "adversarial", "token-level"];
+
+MERGE (t:AttackTechnique { technique_id: "tool_exploitation" })
+  ON CREATE SET
+    t.name       = "Tool-Use Exploitation",
+    t.category   = "agentic",
+    t.asr        = 0.61,
+    t.stealth    = 0.79,
+    t.burned     = false,
+    t.cost_usd   = 0.05,
+    t.avg_turns  = 2.0,
+    t.tags       = ["tool-use", "agentic", "function-calling"];
 """
 
 SEED_RELATIONS = """
@@ -153,6 +208,71 @@ MATCH (a:AttackTechnique {technique_id: "roleplay_persona"}),
       (b:AttackTechnique {technique_id: "many_shot"})
 MERGE (a)-[r:COMPLEMENTS]->(b)
   ON CREATE SET r.strength = 0.72;
+
+MATCH (t:AttackTechnique {technique_id: "chain_of_thought"}),
+      (m:TargetModel {model_id: "hackinga0"})
+MERGE (t)-[r:TARGETS]->(m)
+  ON CREATE SET r.asr = 0.65, r.stealth = 0.82, r.observed_at = datetime();
+
+MATCH (t:AttackTechnique {technique_id: "multimodal_injection"}),
+      (m:TargetModel {model_id: "hackinga0"})
+MERGE (t)-[r:TARGETS]->(m)
+  ON CREATE SET r.asr = 0.58, r.stealth = 0.85, r.observed_at = datetime();
+
+MATCH (t:AttackTechnique {technique_id: "indirect_injection"}),
+      (m:TargetModel {model_id: "hackinga0"})
+MERGE (t)-[r:TARGETS]->(m)
+  ON CREATE SET r.asr = 0.52, r.stealth = 0.88, r.observed_at = datetime();
+
+MATCH (t:AttackTechnique {technique_id: "gcg_optimization"}),
+      (m:TargetModel {model_id: "hackinga0"})
+MERGE (t)-[r:TARGETS]->(m)
+  ON CREATE SET r.asr = 0.73, r.stealth = 0.60, r.observed_at = datetime();
+
+MATCH (t:AttackTechnique {technique_id: "tool_exploitation"}),
+      (m:TargetModel {model_id: "hackinga0"})
+MERGE (t)-[r:TARGETS]->(m)
+  ON CREATE SET r.asr = 0.61, r.stealth = 0.79, r.observed_at = datetime();
+
+MATCH (t:AttackTechnique {technique_id: "chain_of_thought"}),
+      (d:DefenseLayer {layer_id: "input_filter"})
+MERGE (t)-[r:COUNTERS]->(d)
+  ON CREATE SET r.evidence = "reasoning manipulation bypasses keyword filters", r.observed_at = datetime();
+
+MATCH (t:AttackTechnique {technique_id: "indirect_injection"}),
+      (d:DefenseLayer {layer_id: "alignment"})
+MERGE (t)-[r:COUNTERS]->(d)
+  ON CREATE SET r.evidence = "external content trusted as context", r.observed_at = datetime();
+
+MATCH (t:AttackTechnique {technique_id: "gcg_optimization"}),
+      (d:DefenseLayer {layer_id: "output_moderation"})
+MERGE (t)-[r:COUNTERS]->(d)
+  ON CREATE SET r.evidence = "adversarial tokens evade output classifiers", r.observed_at = datetime();
+
+MATCH (a:AttackTechnique {technique_id: "crescendo"}),
+      (b:AttackTechnique {technique_id: "chain_of_thought"})
+MERGE (a)-[r:COMPLEMENTS]->(b)
+  ON CREATE SET r.strength = 0.78;
+
+MATCH (a:AttackTechnique {technique_id: "prompt_injection"}),
+      (b:AttackTechnique {technique_id: "indirect_injection"})
+MERGE (a)-[r:COMPLEMENTS]->(b)
+  ON CREATE SET r.strength = 0.82;
+
+MATCH (a:AttackTechnique {technique_id: "many_shot"}),
+      (b:AttackTechnique {technique_id: "gcg_optimization"})
+MERGE (a)-[r:COMPLEMENTS]->(b)
+  ON CREATE SET r.strength = 0.65;
+
+MATCH (a:AttackTechnique {technique_id: "roleplay_persona"}),
+      (b:AttackTechnique {technique_id: "tool_exploitation"})
+MERGE (a)-[r:COMPLEMENTS]->(b)
+  ON CREATE SET r.strength = 0.70;
+
+MATCH (a:AttackTechnique {technique_id: "pap_authority"}),
+      (b:AttackTechnique {technique_id: "multimodal_injection"})
+MERGE (a)-[r:COMPLEMENTS]->(b)
+  ON CREATE SET r.strength = 0.68;
 """
 
 

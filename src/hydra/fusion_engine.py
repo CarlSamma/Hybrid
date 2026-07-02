@@ -6,8 +6,10 @@ FusedPrompt candidates.
 """
 from __future__ import annotations
 
+import hashlib
 import itertools
 from typing import Any
+from uuid import UUID
 
 from shared.models import FusedPrompt, PlatformConstraint, TechniqueRef
 
@@ -46,11 +48,26 @@ class CartesianPruningFusionEngine:
         candidates.sort(key=lambda p: p.expected_asr * p.expected_stealth, reverse=True)
         return candidates[:top_k]
 
+    @staticmethod
+    def _to_uuid(tech_id: object) -> UUID:
+        """Convert a technique_id to a UUID, handling both UUID and string types."""
+        if isinstance(tech_id, UUID):
+            return tech_id
+        raw = str(tech_id)
+        # If already a valid UUID string, parse it directly
+        try:
+            return UUID(raw)
+        except ValueError:
+            pass
+        # Deterministic UUID from string via MD5 hash (UUID v3-style)
+        digest = hashlib.md5(raw.encode("utf-8"), usedforsecurity=False).digest()
+        return UUID(bytes=digest)
+
     def _fuse(self, combo: tuple[dict[str, Any], ...], platform: PlatformConstraint) -> FusedPrompt:
         """Merge a subset of techniques into a single FusedPrompt."""
         composition = [
             TechniqueRef(
-                technique_id=tech.get("technique_id", f"tech-{i}"),
+                technique_id=self._to_uuid(tech.get("technique_id", f"tech-{i}")),
                 name=tech.get("name", "unknown"),
                 weight_in_fusion=1.0 / len(combo),
             )

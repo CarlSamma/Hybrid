@@ -16,7 +16,6 @@ Installa questi strumenti **nell'ordine indicato**. Ogni link porta al download 
 | **Docker Desktop** | qualsiasi recente | https://www.docker.com/products/docker-desktop/ |
 | **Node.js** | 18+ (solo per la dashboard GUI) | https://nodejs.org/ |
 
-> ⚠️ Durante l'installazione di Python, **spunta** la casella **"Add Python to PATH"**  
 > ⚠️ Docker Desktop richiede che **WSL 2** sia abilitato su Windows — Docker te lo chiede automaticamente al primo avvio
 
 ---
