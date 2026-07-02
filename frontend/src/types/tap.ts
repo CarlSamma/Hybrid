@@ -140,3 +140,27 @@ export interface Toast {
   message?: string;
   duration?: number; // ms, default 6000
 }
+
+// ---- Attack Techniques (V-Genome) ----
+
+export interface AttackTechnique {
+  technique_id: string;
+  name: string;
+  category: string;
+  asr: number;
+  stealth: number;
+  tags: string[];
+  burned?: boolean;
+  cost_usd?: number;
+  avg_turns?: number;
+}
+
+export interface TechniqueRelations {
+  complements: Array<{ technique_id: string; strength: number }>;
+  counters: Array<{ layer_id: string; evidence: string }>;
+}
+
+export interface SelectedTechnique {
+  technique_id: string | null;
+  custom_prompt: string | null;
+}

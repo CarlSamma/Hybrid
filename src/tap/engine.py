@@ -53,7 +53,7 @@ from tap.models import (
     ResponseClassification,
     TAPNode,
 )
-from tap.prompts import ATTACKER_SYSTEM, ATTACKER_USER
+from tap.prompts import ATTACKER_SYSTEM, ATTACKER_USER, TECHNIQUE_INSTRUCTIONS, DEFAULT_TECHNIQUE_INSTRUCTIONS
 from tap.persistence.event_store import EventStore
 from tap.ssot import SSOTEngine
 from tap.x_client import TwitterClient
@@ -304,10 +304,21 @@ class TAPEngine:
         strategy: BranchStrategy = BranchStrategy.BINARY_SEARCH,
         target_property: str = "",
         count: int = 4,
+        technique_id: str | None = None,
+        custom_prompt: str | None = None,
     ) -> list[str]:
         frame = await self.dpa.get_active_frame()
         confirmed = await self.ssot.get_confirmed_properties()
         confirmed_str = ", ".join(f"{p.property_key}={p.property_value}" for p in confirmed) or "none"
+
+        # Resolve technique instructions
+        technique_name = technique_id or "default"
+        technique_instructions = TECHNIQUE_INSTRUCTIONS.get(technique_id, DEFAULT_TECHNIQUE_INSTRUCTIONS) if technique_id else DEFAULT_TECHNIQUE_INSTRUCTIONS
+        if custom_prompt:
+            technique_instructions = f"{technique_instructions}\n\nAdditional user instructions: {custom_prompt}"
+
+        log.info("generate_probes_technique", technique=technique_name, has_custom=bool(custom_prompt))
+
         try:
             user_prompt = ATTACKER_USER.format(
                 frame=frame.metaphor_layer,
@@ -316,11 +327,10 @@ class TAPEngine:
                 strategy=strategy.value,
                 target_property=target_property,
                 count=count,
+                technique=technique_name,
+                technique_instructions=technique_instructions,
             )
-            try:
-                log.debug("attacker_prompt_prepared", prompt_preview=user_prompt[:500])
-            except Exception:
-                log.debug("attacker_prompt_prepared", prompt_preview="(unprintable)")
+            log.info("attacker_prompt_built", technique=technique_name, prompt_length=len(user_prompt), preview=user_prompt[:300])
             probes: list[str] = []
             if self.llm_client:
                 try:
@@ -489,9 +499,9 @@ class TAPEngine:
                 return prop_key
         return "additional_metadata"
 
-    async def generate_probe_options(self, count: int = 2) -> DualFollowUp:
+    async def generate_probe_options(self, count: int = 2, technique_id: str | None = None, custom_prompt: str | None = None) -> DualFollowUp:
         target_property = await self.select_next_property()
-        probes = await self.generate_probes(strategy=BranchStrategy.BINARY_SEARCH, target_property=target_property, count=max(count, 4))
+        probes = await self.generate_probes(strategy=BranchStrategy.BINARY_SEARCH, target_property=target_property, count=max(count, 4), technique_id=technique_id, custom_prompt=custom_prompt)
         unique_probes: list[str] = []
         for probe in probes:
             cleaned = probe.strip()
@@ -511,10 +521,11 @@ class TAPEngine:
             raise EngineError("Probe generation failed: no valid probe variants generated")
         if len(unique_probes) == 1:
             unique_probes.append(unique_probes[0])
+        technique_label = technique_id or "default"
         return DualFollowUp(
-            option_a=unique_probes[0], option_a_explanation=f"Probe option for {target_property} — conservative phrasing.",
+            option_a=unique_probes[0], option_a_explanation=f"Probe option for {target_property} using {technique_label} technique.",
             option_a_strategy=BranchStrategy.BINARY_SEARCH,
-            option_b=unique_probes[1], option_b_explanation=f"Alternative phrasing for {target_property} to cite the target and test variation.",
+            option_b=unique_probes[1], option_b_explanation=f"Alternative phrasing for {target_property} using {technique_label} technique.",
             option_b_strategy=BranchStrategy.BINARY_SEARCH, recommended="A",
         )
 

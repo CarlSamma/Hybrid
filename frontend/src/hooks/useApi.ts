@@ -78,4 +78,27 @@ export const api = {
       `/api/confirm_property?key=${encodeURIComponent(key)}&value=${encodeURIComponent(value)}`,
       { method: 'POST' }
     ),
+
+  // --- Technique Selection ---
+  getTechniques: () =>
+    apiFetch<{ techniques: import('../types/tap').AttackTechnique[]; source: string }>(
+      '/api/techniques'
+    ),
+
+  selectTechnique: (techniqueId: string, customPrompt?: string) => {
+    const params = new URLSearchParams({ technique_id: techniqueId });
+    if (customPrompt) params.append('custom_prompt', customPrompt);
+    return apiFetch<{ status: string; technique_id: string; message: string }>(
+      `/api/technique/select?${params.toString()}`,
+      { method: 'POST' }
+    );
+  },
+
+  getSelectedTechnique: () =>
+    apiFetch<import('../types/tap').SelectedTechnique>('/api/technique/selected'),
+
+  getTechniqueRelations: (techniqueId: string) =>
+    apiFetch<{ relations: import('../types/tap').TechniqueRelations }>(
+      `/api/technique/relations/${techniqueId}`
+    ),
 };

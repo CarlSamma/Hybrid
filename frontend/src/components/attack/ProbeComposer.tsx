@@ -1,17 +1,34 @@
 import { useState } from 'react';
 import { api } from '../../hooks/useApi';
 import { FollowUpCard } from './FollowUpCard';
+import { TechniqueSelector } from './TechniqueSelector';
 import type { FollowUpState } from '../../types/tap';
 
 export function ProbeComposer({ isRunning }: { isRunning: boolean }) {
   const [followUpState, setFollowUpState] = useState<FollowUpState | null>(null);
+  const [selectedTechniqueId, setSelectedTechniqueId] = useState<string | null>(null);
+  const [customPrompt, setCustomPrompt] = useState<string | undefined>();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const handleTechniqueSelect = async (techniqueId: string, custom?: string) => {
+    setSelectedTechniqueId(techniqueId);
+    setCustomPrompt(custom);
+    try {
+      await api.selectTechnique(techniqueId, custom);
+    } catch (e) {
+      console.error('Failed to select technique:', e);
+    }
+  };
 
   const handleGenerate = async () => {
     setLoading(true);
     setError(null);
     try {
+      // Select technique first if chosen
+      if (selectedTechniqueId) {
+        await api.selectTechnique(selectedTechniqueId, customPrompt);
+      }
       await api.generateOptions();
       const state = await api.followup();
       setFollowUpState(state);
@@ -51,17 +68,41 @@ export function ProbeComposer({ isRunning }: { isRunning: boolean }) {
     await api.resetEngine();
     setFollowUpState(null);
     setError(null);
+    setSelectedTechniqueId(null);
+    setCustomPrompt(undefined);
   };
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
+      {/* Technique Selector */}
+      <div className="bg-[var(--bg-card)] rounded-lg p-3 border border-[var(--bg-border)]">
+        <TechniqueSelector
+          onSelect={handleTechniqueSelect}
+          selectedTechniqueId={selectedTechniqueId}
+        />
+      </div>
+
+      {/* Selected technique indicator */}
+      {selectedTechniqueId && (
+        <div className="flex items-center gap-2 px-3 py-2 rounded bg-[var(--accent-blue)]/10 border border-[var(--accent-blue)]/30 text-sm">
+          <span className="text-[var(--accent-blue)]">Tecnica attiva:</span>
+          <span className="font-medium text-[var(--text-primary)]">{selectedTechniqueId}</span>
+          {customPrompt && (
+            <span className="text-xs text-[var(--text-muted)] ml-auto" title={customPrompt}>
+              + custom prompt
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Generate button */}
       <div className="flex gap-2">
         <button
           onClick={handleGenerate}
           disabled={isRunning || loading}
           className="flex-1 py-2 px-4 rounded bg-[var(--accent-blue)] text-white text-sm font-medium disabled:opacity-40 hover:opacity-90 transition-opacity"
         >
-          {loading ? 'Generazione...' : '⚡ Genera Probe A/B'}
+          {loading ? 'Generazione...' : 'Genera Probe A/B'}
         </button>
         <button
           onClick={handleReset}

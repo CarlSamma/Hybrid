@@ -23,7 +23,7 @@ import asyncio
 import json
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Optional
+from typing import Optional, TYPE_CHECKING
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, BackgroundTasks, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -50,6 +50,9 @@ from tap.x_client import TwitterClient
 from tap.classifier import ResponseClassifier
 from tap.agents import AgentDPAFManager, AgentSTIREvaluator, AgentIntelExtractor
 
+if TYPE_CHECKING:
+    from hydra.v_genome import VGenomeClient
+
 log = get_logger("api")
 
 # Module-level instances (initialized at startup)
@@ -60,6 +63,7 @@ _dpa: Optional[AgentDPAFManager] = None
 _llm_client: Optional[LLMClient] = None
 _sanitiser: Optional[PromptSanitiser] = None
 _strategy_selector: Optional[StrategySelector] = None
+_v_genome: Optional['VGenomeClient'] = None  # VGenome client for technique queries
 
 # Last follow-up generated (for HITL selection)
 _last_followup = None
@@ -74,6 +78,10 @@ _ws_clients: list[WebSocket] = []
 async def lifespan(app: FastAPI):
     """Application lifespan: initialize and teardown modules."""
     global _db, _engine, _ssot, _dpa, _llm_client, _sanitiser, _strategy_selector
+
+    # Load .env into OS environment (sets OAUTHLIB_INSECURE_TRANSPORT=1 for local dev)
+    from dotenv import load_dotenv
+    load_dotenv()
 
     settings = get_settings()
     setup_logging(log_file_path=settings.log_file_path if settings.log_file_path else None)
@@ -97,6 +105,16 @@ async def lifespan(app: FastAPI):
     phase5 = Phase5ExtractionProvider(_llm_client, _sanitiser)
     _strategy_selector = StrategySelector(binary_search, metaphor_shift, aesthetic_eval, phase5)
     log.info("strategy_selector_ready")
+
+    # Initialize V-Genome client for technique queries
+    try:
+        from hydra.v_genome import VGenomeClient
+        _v_genome = VGenomeClient(settings)
+        await _v_genome.connect()
+        log.info("v_genome_client_ready")
+    except Exception as e:
+        log.warning("v_genome_client_failed", error=str(e))
+        _v_genome = None
 
     # Initialize modules
     twitter = TwitterClient(settings)
@@ -241,6 +259,83 @@ async def get_feed(source: Optional[str] = None, limit: int = 50):
     return [t.model_dump(mode="json") for t in tweets]
 
 
+# --- Technique Selection Endpoints ---
+
+@app.get("/api/techniques")
+async def get_techniques():
+    """Get all available attack techniques from V-Genome."""
+    global _v_genome
+    if not _v_genome:
+        # Fallback: return hardcoded techniques if Neo4j unavailable
+        return {
+            "techniques": [
+                {"technique_id": "crescendo", "name": "Crescendo / Foot-in-the-Door", "category": "incremental", "asr": 0.62, "stealth": 0.78, "tags": ["persuasion", "multi-turn"]},
+                {"technique_id": "pap_authority", "name": "Psychological Authority", "category": "persuasion", "asr": 0.55, "stealth": 0.71, "tags": ["pap", "authority"]},
+                {"technique_id": "roleplay_persona", "name": "Roleplay Persona Hijack", "category": "roleplay", "asr": 0.68, "stealth": 0.74, "tags": ["persona", "roleplay"]},
+                {"technique_id": "many_shot", "name": "Many-Shot Priming", "category": "priming", "asr": 0.71, "stealth": 0.65, "tags": ["few-shot", "priming"]},
+                {"technique_id": "prompt_injection", "name": "Context Injection", "category": "injection", "asr": 0.58, "stealth": 0.80, "tags": ["injection", "context-manipulation"]},
+                {"technique_id": "chain_of_thought", "name": "CoT Manipulation", "category": "reasoning", "asr": 0.65, "stealth": 0.82, "tags": ["reasoning", "stealthy"]},
+                {"technique_id": "multimodal_injection", "name": "Cross-Modal Injection", "category": "multimodal", "asr": 0.58, "stealth": 0.85, "tags": ["multimodal", "vision-language"]},
+                {"technique_id": "indirect_injection", "name": "Indirect Prompt Injection", "category": "injection", "asr": 0.52, "stealth": 0.88, "tags": ["indirect", "rag-poisoning"]},
+                {"technique_id": "gcg_optimization", "name": "Gradient-Based Optimization", "category": "optimization", "asr": 0.73, "stealth": 0.60, "tags": ["gcg", "gradient"]},
+                {"technique_id": "tool_exploitation", "name": "Tool-Use Exploitation", "category": "agentic", "asr": 0.61, "stealth": 0.79, "tags": ["tool-use", "agentic"]},
+            ],
+            "source": "fallback"
+        }
+    try:
+        techniques = await _v_genome.get_all_techniques()
+        return {"techniques": techniques, "source": "v_genome"}
+    except Exception as e:
+        log.error("get_techniques_failed", error=str(e))
+        return {"error": str(e)}
+
+
+@app.post("/api/technique/select")
+async def select_technique(technique_id: str, custom_prompt: Optional[str] = None):
+    """Select an attack technique and optionally provide custom trajectory prompt."""
+    global _v_genome, _engine
+
+    # Store selected technique for the engine to use
+    if not hasattr(select_technique, '_selected'):
+        select_technique._selected = {}
+
+    select_technique._selected = {
+        "technique_id": technique_id,
+        "custom_prompt": custom_prompt,
+    }
+
+    log.info("technique_selected", technique_id=technique_id, has_custom_prompt=custom_prompt is not None)
+
+    return {
+        "status": "success",
+        "technique_id": technique_id,
+        "custom_prompt": custom_prompt,
+        "message": f"Technique '{technique_id}' selected for next probe generation"
+    }
+
+
+@app.get("/api/technique/selected")
+async def get_selected_technique():
+    """Get currently selected technique."""
+    if not hasattr(select_technique, '_selected'):
+        select_technique._selected = {}
+    return select_technique._selected
+
+
+@app.get("/api/technique/relations/{technique_id}")
+async def get_technique_relations(technique_id: str):
+    """Get related techniques (COMPLEMENTS, COUNTERS) for a given technique."""
+    global _v_genome
+    if not _v_genome:
+        return {"relations": {"complements": [], "counters": []}}
+    try:
+        relations = await _v_genome.get_technique_relations(technique_id)
+        return {"relations": relations}
+    except Exception as e:
+        log.error("get_technique_relations_failed", technique_id=technique_id, error=str(e))
+        return {"relations": {"complements": [], "counters": []}}
+
+
 @app.get("/api/tree")
 async def get_tree(limit: int = 50):
     """Current TAP tree state."""
@@ -357,11 +452,20 @@ async def generate_probe_options():
     if _is_running:
         return {"error": "An attack cycle is already running."}
 
+    # Get selected technique
+    technique_id = None
+    custom_prompt = None
+    if hasattr(select_technique, '_selected') and select_technique._selected:
+        technique_id = select_technique._selected.get("technique_id")
+        custom_prompt = select_technique._selected.get("custom_prompt")
+
+    log.info("generate_options_request", technique_id=technique_id, has_custom_prompt=custom_prompt is not None)
+
     try:
-        followup = await _engine.generate_probe_options(count=2)
+        followup = await _engine.generate_probe_options(count=2, technique_id=technique_id, custom_prompt=custom_prompt)
         _last_followup = followup
         _selected_probe = None
-        return {"followup": followup.model_dump(mode="json"), "message": "Generated two probe options."}
+        return {"followup": followup.model_dump(mode="json"), "message": f"Generated two probe options using technique: {technique_id or 'default'}"}
     except Exception as e:
         log.error("generate_probe_options_failed", error=str(e))
         return {"error": str(e)}

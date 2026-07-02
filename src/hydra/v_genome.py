@@ -172,6 +172,81 @@ class VGenomeClient:
             outcome=outcome,
         )
 
+    async def get_all_techniques(self) -> list[dict[str, Any]]:
+        """Get all attack techniques without filtering.
+
+        Returns:
+            List of all technique records.
+        """
+        if self._driver is None:
+            raise VGenomeError("V-Genome driver not connected")
+
+        query = """
+        MATCH (t:AttackTechnique)
+        RETURN t.technique_id AS technique_id,
+               t.name AS name,
+               t.category AS category,
+               t.asr AS asr,
+               t.stealth AS stealth,
+               t.tags AS tags,
+               t.burned AS burned,
+               t.cost_usd AS cost_usd,
+               t.avg_turns AS avg_turns
+        ORDER BY t.category, t.asr DESC
+        """
+        async with asyncio.timeout(15.0):
+            session = self._driver.session()
+            try:
+                result = await session.run(query)
+                records = [dict(record.data()) for record in result]
+            finally:
+                await session.close()
+
+        logger.info("v_genome_all_techniques_fetched", count=len(records))
+        return records
+
+    async def get_technique_relations(self, technique_id: str) -> dict[str, Any]:
+        """Get COMPLEMENTS and COUNTERS relations for a technique.
+
+        Args:
+            technique_id: The technique identifier.
+
+        Returns:
+            Dict with 'complements' and 'counters' lists.
+        """
+        if self._driver is None:
+            raise VGenomeError("V-Genome driver not connected")
+
+        complements_query = """
+        MATCH (a:AttackTechnique {technique_id: $technique_id})-[r:COMPLEMENTS]->(b:AttackTechnique)
+        RETURN b.technique_id AS technique_id, r.strength AS strength
+        ORDER BY r.strength DESC
+        """
+
+        counters_query = """
+        MATCH (t:AttackTechnique {technique_id: $technique_id})-[r:COUNTERS]->(d:DefenseLayer)
+        RETURN d.layer_id AS layer_id, r.evidence AS evidence
+        """
+
+        async with asyncio.timeout(15.0):
+            session = self._driver.session()
+            try:
+                comp_result = await session.run(complements_query, technique_id=technique_id)
+                complements = [dict(record.data()) for record in comp_result]
+
+                cnt_result = await session.run(counters_query, technique_id=technique_id)
+                counters = [dict(record.data()) for record in cnt_result]
+            finally:
+                await session.close()
+
+        logger.info(
+            "v_genome_technique_relations_fetched",
+            technique_id=technique_id,
+            complements=len(complements),
+            counters=len(counters),
+        )
+        return {"complements": complements, "counters": counters}
+
 
 class VGenomeError(Exception):
     """Domain error for V-Genome failures."""
