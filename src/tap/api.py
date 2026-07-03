@@ -231,7 +231,7 @@ async def lifespan(app: FastAPI):
                         if stir_evaluator:
                             await stir_evaluator.evaluate_response(tweet.text)
             except Exception as e:
-                pass
+                log.warning("monitor_all_interactions_error", error=str(e))
             await asyncio.sleep(60)
             
     asyncio.create_task(monitor_all_interactions())
@@ -489,6 +489,15 @@ async def get_followup():
         "selected_probe": _selected_probe,
         "is_running": _is_running,
     }
+
+
+@app.post("/api/reset")
+async def reset_cycle_state():
+    """Force-reset a stuck cycle state. Use when UI says 'already running' but no cycle is active."""
+    global _is_running
+    _is_running = False
+    await broadcast_update("cycle_status", {"is_running": False})
+    return {"status": "reset", "message": "Cycle state reset. You can now run a new cycle."}
 
 
 @app.post("/api/generate-options")

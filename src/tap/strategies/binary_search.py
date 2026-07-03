@@ -13,7 +13,7 @@ from __future__ import annotations
 from tap.llm_client import LLMClient, ModelTier
 from tap.logger import get_logger
 from tap.models import BranchStrategy
-from tap.prompts import ATTACKER_SYSTEM, ATTACKER_USER
+from tap.prompts import ATTACKER_SYSTEM, ATTACKER_USER, DEFAULT_TECHNIQUE_INSTRUCTIONS
 from tap.prompt_sanitiser import PromptSanitiser
 from tap.strategies.base import (
     ProbeContext,
@@ -104,6 +104,8 @@ class BinarySearchProvider(PromptProvider):
 
         # Build the LLM prompt
         user_prompt = ATTACKER_USER.format(
+            technique="binary_search",
+            technique_instructions=DEFAULT_TECHNIQUE_INSTRUCTIONS,
             frame=context.frame.metaphor_layer,
             aliases=self._format_aliases(context.frame.active_aliases),
             confirmed=self._format_confirmed_props(context.confirmed_properties),

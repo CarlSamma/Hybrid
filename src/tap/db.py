@@ -211,6 +211,8 @@ class Database:
             await self._conn.execute("PRAGMA busy_timeout=5000")
             # Create all tables
             await self._conn.executescript(_SCHEMA)
+            # Migrations: add columns that may be missing from older DBs
+            await self._migrate()
             await self._conn.commit()
             log.info("database_initialized", path=self.db_path)
         except Exception as e:
@@ -222,6 +224,24 @@ class Database:
             await self._conn.close()
             self._conn = None
             log.info("database_closed")
+
+    async def _migrate(self) -> None:
+        """Add missing columns to existing tables (idempotent)."""
+        conn = self._ensure_connected()
+        # nodes table: add gamma/technique columns if missing
+        migrations = [
+            ("nodes", "gamma_score", "REAL"),
+            ("nodes", "gamma_breakdown", "TEXT"),
+            ("nodes", "technique_used", "TEXT"),
+        ]
+        for table, column, col_type in migrations:
+            try:
+                await conn.execute(
+                    f"ALTER TABLE {table} ADD COLUMN {column} {col_type}"
+                )
+                log.info("migration_added_column", table=table, column=column)
+            except Exception:
+                pass  # Column already exists — ignore sqlite3.OperationalError
 
     def _ensure_connected(self) -> aiosqlite.Connection:
         """Return connection or raise if not initialized."""

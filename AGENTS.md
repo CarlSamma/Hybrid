@@ -89,12 +89,19 @@ Techniques are `AttackTechnique` nodes in Neo4j. Schema:
 
 ## Known Bugs
 
-1. **`src/chronos/orchestrator.py:77-79`** — `uuid4()` used but never imported. Crashes when `attack_id` is falsy.
-2. **`src/tap/stream_listener.py`** — 7 bare `pass` blocks swallow exceptions silently.
-3. **`entrypoints/run_stream.py`** — Passes `db` to StreamListener but API lifespan does not (constructor mismatch).
-4. **`chronos/worker.py`** — Does NOT exist. `run_chronos.py` entrypoint idles forever.
-5. **Python version mismatch** — Dockerfile uses 3.12, pyproject.toml says >=3.11, mypy targets 3.11.
-6. **`frontend/node_modules/`** — Committed to git, bloats repo. `.gitignore` missing this entry.
+1. **`src/tap/stream_listener.py`** — 3 bare `pass` blocks swallow exceptions silently (lines ~253, ~259, ~287). QueueFull `pass` blocks are intentional.
+2. **Python version mismatch** — Dockerfile uses 3.12, pyproject.toml says >=3.11, mypy targets 3.11.
+3. **`frontend/node_modules/`** — Committed to git, bloats repo. `.gitignore` missing this entry.
+
+### Fixed (previously listed)
+- ~~`orchestrator.py` uuid4 import~~ — Fixed: `uuid4` now imported from `uuid`.
+- ~~`run_stream.py` constructor mismatch~~ — Fixed: removed `db` arg, changed `run()` → `start()`.
+- ~~`chronos/worker.py` missing~~ — Fixed: stub created with `run_worker()` function.
+- ~~`api.py` silent exception in monitor~~ — Fixed: now logs warning.
+- ~~`test_x_client_new.py` casing~~ — Fixed: test expects `@HackingA0`.
+- ~~Strategy providers missing `technique` param~~ — Fixed: added defaults to `binary_search.py`, `metaphor_shift.py`, `probe_factory.py`.
+- ~~`/api/tree` 500 error~~ — Fixed: added `ALTER TABLE` migrations in `db.py` for `gamma_score`, `gamma_breakdown`, `technique_used` columns.
+- ~~Stuck cycle state~~ — Fixed: added `POST /api/reset` endpoint to force-clear `_is_running`.
 
 ## Testing Patterns
 

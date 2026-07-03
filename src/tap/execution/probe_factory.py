@@ -16,7 +16,7 @@ from tap.exceptions import EngineError
 from tap.llm_client import LLMClient
 from tap.logger import get_logger
 from tap.models import BranchStrategy
-from tap.prompts import ATTACKER_SYSTEM, ATTACKER_USER
+from tap.prompts import ATTACKER_SYSTEM, ATTACKER_USER, DEFAULT_TECHNIQUE_INSTRUCTIONS
 from tap.ssot import SSOTEngine
 
 log = get_logger("probe_factory")
@@ -65,6 +65,8 @@ class ProbeFactory:
 
         try:
             user_prompt = ATTACKER_USER.format(
+                technique="default",
+                technique_instructions=DEFAULT_TECHNIQUE_INSTRUCTIONS,
                 frame=frame.metaphor_layer,
                 aliases=", ".join(frame.active_aliases),
                 confirmed=confirmed_str,

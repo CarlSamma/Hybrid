@@ -74,7 +74,7 @@ class CHRONOSOrchestrator:
             if payload.get("behavioral_profile")
             else BehavioralProfile()
         )
-        from uuid import UUID
+        from uuid import UUID, uuid4
         extraction_input = ExtractionInput(
             attack_id=UUID(str(attack_id)) if attack_id else uuid4(),
             target_handle=target_handle or "",

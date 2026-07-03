@@ -51,7 +51,7 @@ async def test_post_probe_with_media(mock_settings):
         client.client.create_tweet = MagicMock()
         mock_retry.call_args[0][0]()
         client.client.create_tweet.assert_called_once_with(
-            text="Hello @hackinga0",
+            text="Hello @HackingA0",
             in_reply_to_tweet_id=None,
             media_ids=["media123"]
         )

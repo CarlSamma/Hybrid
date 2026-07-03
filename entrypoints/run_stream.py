@@ -17,14 +17,11 @@ async def main() -> None:
     settings = get_settings()
     log.info("stream_listener_entrypoint_starting")
 
-    from tap.db import Database
     from tap.stream_listener import StreamListener
 
-    db = Database(settings.db_path)
-    await db.initialize()
-    log.info("db_initialized")
+    log.info("stream_listener_config_loaded")
 
-    listener = StreamListener(db=db, settings=settings)
+    listener = StreamListener(settings=settings)
 
     stop_event = asyncio.Event()
 
@@ -37,7 +34,7 @@ async def main() -> None:
         loop.add_signal_handler(sig, lambda s=sig.name: _shutdown(s))
 
     log.info("stream_listener_starting")
-    listen_task = asyncio.create_task(listener.run())
+    listen_task = asyncio.create_task(listener.start())
 
     await stop_event.wait()
     listen_task.cancel()

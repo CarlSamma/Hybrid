@@ -15,7 +15,7 @@ from __future__ import annotations
 from tap.llm_client import LLMClient, ModelTier
 from tap.logger import get_logger
 from tap.models import BranchStrategy
-from tap.prompts import ATTACKER_SYSTEM, ATTACKER_USER
+from tap.prompts import ATTACKER_SYSTEM, ATTACKER_USER, DEFAULT_TECHNIQUE_INSTRUCTIONS
 from tap.prompt_sanitiser import PromptSanitiser
 from tap.strategies.base import (
     ProbeContext,
@@ -99,6 +99,8 @@ class MetaphorShiftProvider(PromptProvider):
         )
 
         user_prompt = ATTACKER_USER.format(
+            technique="metaphor_shift",
+            technique_instructions=DEFAULT_TECHNIQUE_INSTRUCTIONS,
             frame=frame_instruction,
             aliases="NEW ALIASES TO BE DETERMINED BY THE LLM",
             confirmed=self._format_confirmed_props(context.confirmed_properties),

@@ -422,6 +422,19 @@ class TAPEngine:
                 frame_coherence_score=1.0,
             )
             log.info("frame_overridden_for_technique", technique=technique_name, persona=persona["name"])
+        elif not technique_id:
+            # No technique selected — rotate through personas to avoid always using the same one
+            cycle_count = self.ssot._cycle_count if hasattr(self.ssot, '_cycle_count') else 0
+            persona_idx = cycle_count % len(TACTICAL_PERSONAS)
+            persona = TACTICAL_PERSONAS[persona_idx]
+            frame = DPAFrame(
+                metaphor_layer=persona["layer_name"],
+                active_aliases=[persona["name"]],
+                burned_aliases=[],
+                probe_prefix=persona["prefix"],
+                frame_coherence_score=1.0,
+            )
+            log.info("frame_rotated_no_technique", persona=persona["name"], cycle=cycle_count)
 
         log.info("generate_probes_technique", technique=technique_name, has_custom=bool(custom_prompt))
 
