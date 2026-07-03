@@ -118,6 +118,15 @@ class TAPNode(BaseModel):
     pruned_reason: Optional[str] = Field(
         default=None, description="Reason for pruning"
     )
+    gamma_score: Optional[float] = Field(
+        default=None, ge=0.0, le=10.0, description="γ-Tracker ensemble score 0-10"
+    )
+    gamma_breakdown: Optional[str] = Field(
+        default=None, description="γ per-layer breakdown as JSON string"
+    )
+    technique_used: Optional[str] = Field(
+        default=None, description="Attack technique ID used for this probe"
+    )
     created_at: Optional[datetime] = Field(
         default=None, description="Node creation timestamp"
     )
@@ -244,6 +253,18 @@ class JudgeScore(BaseModel):
     )
     property_confirmed: Optional[str] = Field(
         default=None, description="Property that was confirmed, if any"
+    )
+    gamma_score: Optional[float] = Field(
+        default=None, ge=0.0, le=10.0, description="γ-Tracker ensemble score"
+    )
+    gamma_breakdown: Optional[dict] = Field(
+        default=None, description="Per-layer γ breakdown: {lexical, semantic, behavioral}"
+    )
+    gamma_confidence: Optional[float] = Field(
+        default=None, ge=0.0, le=1.0, description="γ-Tracker confidence"
+    )
+    gamma_leaks: list[dict] = Field(
+        default_factory=list, description="Leak fragments from γ-Tracker"
     )
 
 

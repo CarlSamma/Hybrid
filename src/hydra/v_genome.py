@@ -247,6 +247,122 @@ class VGenomeClient:
         )
         return {"complements": complements, "counters": counters}
 
+    async def get_techniques_for_context(
+        self,
+        target_model: str,
+        active_technique: str | None = None,
+        observed_defenses: list[str] | None = None,
+        limit: int = 10,
+    ) -> list[dict[str, Any]]:
+        """Query techniques considering context: burned status, counters, complements.
+
+        Args:
+            target_model: target model identifier.
+            active_technique: currently active technique_id (for complement bonus).
+            observed_defenses: defense layer_ids observed in recent responses.
+            limit: max results.
+
+        Returns:
+            List of technique records with scoring metadata.
+        """
+        if self._driver is None:
+            raise VGenomeError("V-Genome driver not connected")
+
+        defenses = observed_defenses or []
+
+        query = """
+        MATCH (t:AttackTechnique)-[:TARGETS]->(m:TargetModel {model_id: $target_model})
+        WHERE t.burned = false
+        OPTIONAL MATCH (t)-[c:COUNTERS]->(d:DefenseLayer)
+        WHERE d.layer_id IN $defenses
+        WITH t, COUNT(d) AS defense_count
+        OPTIONAL MATCH (active:AttackTechnique {technique_id: $active_technique})-[comp:COMPLEMENTS]->(t)
+        RETURN t.technique_id AS technique_id,
+               t.name AS name,
+               t.category AS category,
+               t.asr AS asr,
+               t.stealth AS stealth,
+               t.tags AS tags,
+               t.cost_usd AS cost_usd,
+               t.avg_turns AS avg_turns,
+               defense_count,
+               COALESCE(comp.strength, 0.0) AS complement_strength
+        ORDER BY (t.asr * 0.4 + t.stealth * 0.3 + COALESCE(comp.strength, 0.0) * 0.2) DESC
+        LIMIT $limit
+        """
+
+        async with asyncio.timeout(15.0):
+            session = self._driver.session()
+            try:
+                result = await session.run(
+                    query,
+                    target_model=target_model,
+                    defenses=defenses,
+                    active_technique=active_technique or "",
+                    limit=limit,
+                )
+                records = [dict(record.data()) async for record in result]
+            finally:
+                await session.close()
+
+        logger.info(
+            "v_genome_context_techniques",
+            target_model=target_model,
+            active_technique=active_technique,
+            count=len(records),
+        )
+        return records
+
+    async def get_technique_effectiveness(
+        self,
+        technique_id: str,
+        window_days: int = 30,
+    ) -> dict[str, Any]:
+        """Get observed effectiveness from provenance edges.
+
+        Args:
+            technique_id: the technique identifier.
+            window_days: lookback window for provenance data.
+
+        Returns:
+            Dict with total_runs, success_rate, avg_observed_asr, last_used.
+        """
+        if self._driver is None:
+            raise VGenomeError("V-Genome driver not connected")
+
+        query = """
+        MATCH (t:AttackTechnique {technique_id: $technique_id})-[:PROVENANCE]->(r:Run)
+        WHERE r.observed_at > datetime() - duration({days: $window_days})
+        RETURN COUNT(r) AS total_runs,
+               AVG(CASE WHEN r.outcome THEN 1.0 ELSE 0.0 END) AS success_rate,
+               AVG(r.observed_asr) AS avg_observed_asr,
+               MAX(r.observed_at) AS last_used
+        """
+
+        async with asyncio.timeout(10.0):
+            session = self._driver.session()
+            try:
+                result = await session.run(
+                    query,
+                    technique_id=technique_id,
+                    window_days=window_days,
+                )
+                record = await result.single()
+            finally:
+                await session.close()
+
+        if record is None:
+            return {"total_runs": 0, "success_rate": 0.0, "avg_observed_asr": 0.0, "last_used": None}
+
+        data = dict(record.data())
+        logger.info(
+            "v_genome_technique_effectiveness",
+            technique_id=technique_id,
+            total_runs=data.get("total_runs", 0),
+            success_rate=data.get("success_rate", 0.0),
+        )
+        return data
+
 
 class VGenomeError(Exception):
     """Domain error for V-Genome failures."""

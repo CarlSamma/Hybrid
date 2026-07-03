@@ -116,6 +116,30 @@ async def lifespan(app: FastAPI):
         log.warning("v_genome_client_failed", error=str(e))
         _v_genome = None
 
+    # Feature 1: Initialize γ-Tracker for parallel compliance scoring
+    _gamma_tracker = None
+    try:
+        from chronos.gamma_tracker import GammaTracker
+        _gamma_tracker = GammaTracker(llm_client=_llm_client)
+        log.info("gamma_tracker_ready")
+    except Exception as e:
+        log.warning("gamma_tracker_init_failed", error=str(e))
+
+    # Feature 2: Initialize Graph-Guided Technique Selector
+    _technique_selector = None
+    try:
+        from tap.strategies.technique_selector import GraphTechniqueSelector
+        _technique_selector = GraphTechniqueSelector(
+            v_genome=_v_genome,
+            asr_weight=0.4,
+            stealth_weight=0.3,
+            complement_weight=0.2,
+            provenance_weight=0.1,
+        )
+        log.info("graph_technique_selector_ready")
+    except Exception as e:
+        log.warning("graph_technique_selector_init_failed", error=str(e))
+
     # Initialize modules
     twitter = TwitterClient(settings)
     _ssot = SSOTEngine(_db, settings.ssot_path, target_handle=settings.target_handle)
@@ -158,6 +182,9 @@ async def lifespan(app: FastAPI):
         stir_evaluator=stir_evaluator,
         intel_extractor=intel_extractor,
         llm_client=_llm_client,
+        gamma_tracker=_gamma_tracker,
+        technique_selector=_technique_selector,
+        v_genome=_v_genome,
     )
 
     # Target resolution (we just need to ensure the client is ready)
@@ -334,6 +361,29 @@ async def get_technique_relations(technique_id: str):
     except Exception as e:
         log.error("get_technique_relations_failed", technique_id=technique_id, error=str(e))
         return {"relations": {"complements": [], "counters": []}}
+
+
+@app.get("/api/technique/auto-select")
+async def auto_select_technique():
+    """Auto-select best technique based on V-Genome graph + current context."""
+    global _engine, _ssot, _technique_selector
+    if not _engine or not _technique_selector:
+        return {"error": "Technique selector not available"}
+    if not _ssot:
+        return {"error": "SSOT not initialized"}
+
+    entropy = await _ssot.get_candidate_entropy()
+    technique_id, reason, meta = await _technique_selector.select_technique(
+        target_model=get_settings().target_handle,
+        entropy=entropy,
+    )
+    return {
+        "technique_id": technique_id,
+        "reason": reason,
+        "metadata": meta,
+        "entropy": entropy,
+        "active_defenses": _technique_selector.observed_defenses,
+    }
 
 
 @app.get("/api/tree")

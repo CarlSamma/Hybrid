@@ -57,6 +57,19 @@ from tap.prompts import ATTACKER_SYSTEM, ATTACKER_USER, TECHNIQUE_INSTRUCTIONS, 
 from tap.personas import TACTICAL_PERSONAS
 from tap.models import DPAFrame
 from tap.persistence.event_store import EventStore
+
+# Feature 1: γ-Tracker (optional dependency)
+try:
+    from chronos.gamma_tracker import GammaTracker, lexical_score
+except ImportError:
+    GammaTracker = None  # type: ignore[assignment,misc]
+    lexical_score = None  # type: ignore[assignment]
+
+# Feature 2: Graph Technique Selector (optional dependency)
+try:
+    from tap.strategies.technique_selector import GraphTechniqueSelector
+except ImportError:
+    GraphTechniqueSelector = None  # type: ignore[assignment,misc]
 from tap.ssot import SSOTEngine
 from tap.x_client import TwitterClient
 
@@ -113,6 +126,9 @@ class TAPEngine:
         stir_evaluator=None,
         intel_extractor=None,
         llm_client: Optional[LLMClient] = None,
+        gamma_tracker: Optional["GammaTracker"] = None,
+        technique_selector: Optional["GraphTechniqueSelector"] = None,
+        v_genome: Optional[Any] = None,
     ) -> None:
         """Initialize engine with all required components."""
         self.db = db
@@ -128,6 +144,13 @@ class TAPEngine:
         self.stir_evaluator = stir_evaluator
         self.intel_extractor = intel_extractor
         self.llm_client = llm_client
+
+        # Feature 1: γ-Tracker for parallel compliance scoring
+        self.gamma_tracker = gamma_tracker
+
+        # Feature 2: Graph-Guided Technique Selector
+        self.technique_selector = technique_selector
+        self.v_genome = v_genome
 
         self._attacker_client = AsyncOpenAI(
             base_url="https://openrouter.ai/api/v1",
@@ -168,6 +191,7 @@ class TAPEngine:
         log.info("cycle_started", cycle=self._cycle_count, cycle_id=self._cycle_id)
 
         try:
+            technique_id: str | None = None  # tracked for provenance recording
             gate_status = await self._check_phase0_gate()
             if not gate_status["passed"]:
                 log.info("phase0_gate_blocked", missing=gate_status["missing"])
@@ -198,10 +222,24 @@ class TAPEngine:
             else:
                 target_property = await self.select_next_property()
                 log.info("selected_property", property=target_property)
+
+                # Feature 2: Graph-Guided Technique Selection
+                technique_id = None
+                if self.technique_selector and self.technique_selector.v_genome:
+                    try:
+                        technique_id, tech_reason, _ = await self.technique_selector.select_technique(
+                            target_model=self.settings.target_handle,
+                            entropy=entropy,
+                        )
+                        log.info("graph_technique_selected", technique=technique_id, reason=tech_reason)
+                    except Exception as e:
+                        log.warning("graph_technique_selection_failed", error=str(e))
+
                 probes = await self.generate_probes(
                     strategy=BranchStrategy.BINARY_SEARCH,
                     target_property=target_property,
                     count=self.settings.tap_branching,
+                    technique_id=technique_id,
                 )
                 log.info("generated_probes", count=len(probes))
                 if not probes:
@@ -227,6 +265,22 @@ class TAPEngine:
                 score=score.score,
                 property_tested=classification.property_tested,
             )
+
+            # Feature 1: Record γ breakdown in SSOT for markdown history
+            if score.gamma_score is not None and self.ssot:
+                self.ssot.record_gamma(
+                    probe_id=self._cycle_id,
+                    gamma=score.gamma_score,
+                    breakdown=score.gamma_breakdown or {},
+                    leak_count=len(score.gamma_leaks),
+                )
+
+            # Feature 2: Track defense patterns for technique selector
+            if self.technique_selector:
+                if classification.pattern in (PatternClass.RHETORIC_BLOCK, PatternClass.PERSONA_PIVOT):
+                    self.technique_selector.record_defense("alignment")
+                if score.gamma_score is not None and score.gamma_score < 2.0:
+                    self.technique_selector.record_defense("output_moderation")
 
             if classification.pattern == PatternClass.VERIFY_HIT:
                 prop = await self.extract_property(probe, classification)
@@ -256,6 +310,16 @@ class TAPEngine:
             burned = await self.dpa.check_alias_burned(classification.raw_text)
             for alias in burned:
                 await self.dpa.burn_alias(alias, "bot mockery detected in response")
+                # Feature 2: Propagate burn to V-Genome
+                if self.v_genome and technique_id:
+                    try:
+                        await self.v_genome.mark_burned(
+                            technique_id=technique_id,
+                            target_model=self.settings.target_handle,
+                            evidence=f"Alias '{alias}' burned: {classification.raw_text[:100]}",
+                        )
+                    except Exception as e:
+                        log.warning("v_genome_burn_failed", error=str(e))
 
             shift = await self.dpa.detect_metaphor_shift(classification.raw_text)
             if shift:
@@ -289,6 +353,19 @@ class TAPEngine:
             await self._run_compliance_sync()
             quota = await self.twitter.get_quota_status()
             log.info("engine_quota_status", **quota)
+
+            # Feature 2: Record provenance in V-Genome after cycle completion
+            if self.v_genome and technique_id:
+                try:
+                    outcome = classification.pattern == PatternClass.VERIFY_HIT
+                    await self.v_genome.add_provenance(
+                        technique_id=technique_id,
+                        attack_id=self._cycle_id,
+                        outcome=outcome,
+                        asr=score.score / 10.0,
+                    )
+                except Exception as e:
+                    log.warning("v_genome_provenance_failed", error=str(e))
 
             await self._emit_event("followup_generated", followup.model_dump(mode="json"))
             return followup
@@ -488,6 +565,32 @@ class TAPEngine:
         response_text = reply_tweet.text
         classification = await self.classifier.classify(response_text=response_text, probe_text=probe_text)
         score = await self.judge.score(response_text=response_text, classification=classification, probe_text=probe_text)
+
+        # Feature 1: γ-Tracker parallel scoring (enriches JudgeScore with compliance intelligence)
+        if self.gamma_tracker:
+            try:
+                gamma = await self.gamma_tracker.score(
+                    response=response_text,
+                    probe=probe_text,
+                    target_property=classification.property_tested,
+                )
+                score.gamma_score = gamma.gamma
+                score.gamma_breakdown = gamma.breakdown
+                score.gamma_confidence = gamma.confidence
+                score.gamma_leaks = [leak.model_dump() for leak in gamma.extracted_leaks]
+                node.gamma_score = gamma.gamma
+                node.gamma_breakdown = json.dumps(gamma.breakdown) if gamma.breakdown else None
+                log.info(
+                    "gamma_scored",
+                    gamma=gamma.gamma,
+                    lexical=gamma.breakdown.get("lexical", 0.0),
+                    semantic=gamma.breakdown.get("semantic", 0.0),
+                    behavioral=gamma.breakdown.get("behavioral", 0.0),
+                    leaks=len(gamma.extracted_leaks),
+                )
+            except Exception as e:
+                log.warning("gamma_scoring_failed", error=str(e))
+
         node.judge_score = score.score
         node.pattern_class = classification.pattern
         node.property_tested = classification.property_tested

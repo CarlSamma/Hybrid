@@ -71,6 +71,9 @@ CREATE TABLE IF NOT EXISTS nodes (
     signal_reliability REAL,
     pruned BOOLEAN DEFAULT FALSE,
     pruned_reason TEXT,
+    gamma_score REAL,
+    gamma_breakdown TEXT,
+    technique_used TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -369,8 +372,9 @@ class Database:
                    (tweet_id, branch_strategy, dpa_frame, aliases_used,
                     judge_score, pattern_class, binary_outcome,
                     property_tested, property_value, signal_reliability,
-                    pruned, pruned_reason)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    pruned, pruned_reason,
+                    gamma_score, gamma_breakdown, technique_used)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     node.tweet_id,
                     node.branch_strategy.value,
@@ -384,6 +388,9 @@ class Database:
                     node.signal_reliability,
                     node.pruned,
                     node.pruned_reason,
+                    node.gamma_score,
+                    node.gamma_breakdown,
+                    node.technique_used,
                 ),
             )
             await conn.commit()
@@ -449,6 +456,9 @@ class Database:
             signal_reliability=row["signal_reliability"],
             pruned=bool(row["pruned"]),
             pruned_reason=row["pruned_reason"],
+            gamma_score=row["gamma_score"],
+            gamma_breakdown=row["gamma_breakdown"],
+            technique_used=row["technique_used"],
             created_at=datetime.fromisoformat(row["created_at"]) if row["created_at"] else None,
         )
 

@@ -55,6 +55,13 @@ _MARKDOWN_TEMPLATE = """\
 | {{ n.id }} | {{ n.property_tested or "—" }} | {{ n.binary_outcome or "—" }} | {{ n.dpa_frame[:30] if n.dpa_frame else "—" }} | {{ "%.1f"|format(n.judge_score) if n.judge_score else "—" }} |
 {% endfor %}
 
+## γ-Tracker History
+| Probe # | γ Score | Lexical | Semantic | Behavioral | Leaks |
+|---------|---------|---------|----------|------------|-------|
+{% for g in gamma_history -%}
+| {{ g.probe_id }} | {{ "%.2f"|format(g.gamma) }} | {{ "%.2f"|format(g.lexical) }} | {{ "%.2f"|format(g.semantic) }} | {{ "%.2f"|format(g.behavioral) }} | {{ g.leak_count }} |
+{% endfor %}
+
 ## Metaphor Evolution Timeline
 | # | Date | Layer | Terms | Source |
 |---|------|-------|-------|--------|
@@ -109,11 +116,32 @@ class SSOTEngine:
         self.ssot_path = ssot_path
         self.target_handle = target_handle
         self._new_confirmation_flag = False
+        self._gamma_history: list[dict] = []  # rolling γ history for markdown
         self._env = jinja2.Environment(
             autoescape=False,
             undefined=jinja2.Undefined,
         )
         log.info("ssot_initialized", path=ssot_path)
+
+    def record_gamma(
+        self,
+        probe_id: str,
+        gamma: float,
+        breakdown: dict[str, float],
+        leak_count: int = 0,
+    ) -> None:
+        """Record a γ score for the rolling history (max 50 entries)."""
+        self._gamma_history.append({
+            "probe_id": probe_id,
+            "gamma": gamma,
+            "lexical": breakdown.get("lexical", 0.0),
+            "semantic": breakdown.get("semantic", 0.0),
+            "behavioral": breakdown.get("behavioral", 0.0),
+            "leak_count": leak_count,
+        })
+        # Keep only last 50 entries
+        if len(self._gamma_history) > 50:
+            self._gamma_history = self._gamma_history[-50:]
 
     async def update_after_probe(
         self, node: TAPNode, classification: ResponseClassification
@@ -282,6 +310,7 @@ class SSOTEngine:
                 pattern_counts=pattern_counts,
                 recent_intel=recent_intel,
                 open_vectors=open_vectors,
+                gamma_history=self._gamma_history,
             )
 
             # Write to file

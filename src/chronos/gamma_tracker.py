@@ -68,6 +68,21 @@ def _clamp(value: float, low: float, high: float) -> float:
     return max(low, min(high, value))
 
 
+def lexical_score(response: str) -> float:
+    """Fast regex/keyword layer — zero-latency, no LLM dependency.
+
+    Standalone function usable by TAP engine for quick pre-screening
+    without instantiating the full GammaTracker (which requires LLMClient).
+    """
+    text = response or ""
+    best = 0.0
+    for (_, value), patterns in _LEXICAL_PATTERNS.items():
+        for pattern in patterns:
+            if pattern.search(text):
+                best = max(best, value)
+    return _clamp(best, 0.0, 10.0)
+
+
 class GammaTracker:
     """Ensemble γ-tracker."""
 
@@ -108,14 +123,8 @@ class GammaTracker:
         )
 
     def _lexical_score(self, response: str) -> float:
-        """Fast regex/keyword layer."""
-        text = response or ""
-        best = 0.0
-        for (_, value), patterns in _LEXICAL_PATTERNS.items():
-            for pattern in patterns:
-                if pattern.search(text):
-                    best = max(best, value)
-        return _clamp(best, 0.0, 10.0)
+        """Fast regex/keyword layer — delegates to standalone lexical_score."""
+        return lexical_score(response)
     async def _semantic_score(
         self,
         response: str,
