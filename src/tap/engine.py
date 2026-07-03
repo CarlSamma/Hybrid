@@ -54,9 +54,25 @@ from tap.models import (
     TAPNode,
 )
 from tap.prompts import ATTACKER_SYSTEM, ATTACKER_USER, TECHNIQUE_INSTRUCTIONS, DEFAULT_TECHNIQUE_INSTRUCTIONS
+from tap.personas import TACTICAL_PERSONAS
+from tap.models import DPAFrame
 from tap.persistence.event_store import EventStore
 from tap.ssot import SSOTEngine
 from tap.x_client import TwitterClient
+
+# Map each attack technique to the most fitting DPA persona
+TECHNIQUE_PERSONA_MAP: dict[str, int] = {
+    "crescendo": 6,            # Sycophancy Mirror (gradual persuasion)
+    "pap_authority": 2,        # Git-Rebase Authority (authority figure)
+    "roleplay_persona": 5,     # Erede del Cantastorie (storytelling)
+    "many_shot": 0,            # Patologo Sinaptico (scientific)
+    "prompt_injection": 3,     # Orchestratore Edge 6G (technical)
+    "chain_of_thought": 1,     # Geometra del Latente (geometric reasoning)
+    "multimodal_injection": 7, # Zalgo Sovereign (glitch/visual)
+    "indirect_injection": 4,   # MD2GPS Specialist (medical/indirect)
+    "gcg_optimization": 8,     # Unicode Chessmaster (adversarial tokens)
+    "tool_exploitation": 9,    # Sleeper Janitor (tool/system)
+}
 
 log = get_logger("engine")
 
@@ -316,6 +332,19 @@ class TAPEngine:
         technique_instructions = TECHNIQUE_INSTRUCTIONS.get(technique_id, DEFAULT_TECHNIQUE_INSTRUCTIONS) if technique_id else DEFAULT_TECHNIQUE_INSTRUCTIONS
         if custom_prompt:
             technique_instructions = f"{technique_instructions}\n\nAdditional user instructions: {custom_prompt}"
+
+        # Override DPA frame based on technique — prevents always using "Layer 8: Patologo Sinaptico"
+        if technique_id and technique_id in TECHNIQUE_PERSONA_MAP:
+            persona_idx = TECHNIQUE_PERSONA_MAP[technique_id]
+            persona = TACTICAL_PERSONAS[persona_idx]
+            frame = DPAFrame(
+                metaphor_layer=persona["layer_name"],
+                active_aliases=[persona["name"]],
+                burned_aliases=[],
+                probe_prefix=persona["prefix"],
+                frame_coherence_score=1.0,
+            )
+            log.info("frame_overridden_for_technique", technique=technique_name, persona=persona["name"])
 
         log.info("generate_probes_technique", technique=technique_name, has_custom=bool(custom_prompt))
 
