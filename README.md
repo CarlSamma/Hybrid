@@ -1,8 +1,33 @@
-## README tecnico per sviluppatori
+# TAP Framework v3.0
 
-# TAP Framework v2.2 — Architettura tecnica
+> LLM Security Research — Adversarial Attack Pipeline against @HackingA0 on X/Twitter
 
-TAP Framework è un’applicazione Python asincrona progettata per eseguire un ciclo di attacco avversariale contro un bot Twitter/X, con una pipeline di probing basata su LLM e una UI HITL. Il sistema è costruito per essere estendibile, osservabile e resiliente ai limiti di X e dei provider LLM.
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11+-blue.svg)](https://python.org)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.100+-green.svg)](https://fastapi.tiangolo.com)
+[![License](https://img.shields.io/badge/License-Apache%202.0-orange.svg)](LICENSE)
+
+---
+
+## Quick Start
+
+**Windows/VSCode**: Vedi [README47.md](README47.md) per installazione passo-passo.
+
+```powershell
+# Clone
+git clone https://github.com/CarlSamma/framework.git
+cd framework
+git checkout Hybridv4Mimo
+
+# Setup
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+
+# Avvio
+PYTHONPATH=src uvicorn tap.api:app --reload
+```
+
+**Dashboard**: http://localhost:8000
 
 ---
 
@@ -26,9 +51,33 @@ TAP Framework è un’applicazione Python asincrona progettata per eseguire un c
 - Twitter client: `tweepy`
 - Settings: `pydantic-settings`
 - DB: `sqlite3` tramite `aiosqlite` / wrapper
-- Frontend: HTML + CSS + Alpine.js
+- Frontend: React 18 + TypeScript + Tailwind CSS
 - Logging: logging strutturato custom
 - CLI/dev: `pip`, `pytest`
+
+---
+
+## Nuove Funzionalità v3.0
+
+### Attack Techniques Research (150+ fonti)
+
+| Componente | Descrizione |
+|------------|-------------|
+| **Fusion Engine** | Scoring v2 con V-usable information |
+| **V-Genome** | 6 nuove tecniche ad alto ASR (TRIAL, QueryIPI, Steering) |
+| **VerifyClaimTool** | 4 claim types per probe deterministiche |
+| **Escalation** | Orchestrazione con 5 livelli e cooldown |
+| **Steering** | CAST condizionale + layer-separated |
+
+### GUI Components
+
+| Componente | Funzione |
+|------------|----------|
+| `TechniqueIntelligence` | Scoring v2 dettagliato |
+| `ClaimTypeDashboard` | Visualizzazione claim types |
+| `EscalationMonitor` | Monitoraggio livelli |
+| `SteeringControl` | Gestione vettori steering |
+| `AnalyticsDashboard` | Statistiche sessione |
 
 ---
 
