@@ -1,7 +1,7 @@
 import { useWebSocket } from '../../hooks/useWebSocket';
 import { useEngineStatus } from '../../hooks/useEngineStatus';
 
-export function TopBar() {
+export function TopBar({ escalationLevel, isRunning }: { escalationLevel?: number; isRunning?: boolean } = {}) {
   const { connected } = useWebSocket();
   const status = useEngineStatus();
 
@@ -14,6 +14,19 @@ export function TopBar() {
         <span className="text-xs text-[var(--text-muted)] bg-[var(--bg-base)] px-2 py-0.5 rounded-full">
           hybrid
         </span>
+        {escalationLevel != null && (
+          <span
+            className={`text-xs font-medium px-1.5 py-0.5 rounded ${
+              escalationLevel <= 2
+                ? 'text-[var(--accent-green)]'
+                : escalationLevel === 3
+                  ? 'text-[var(--accent-yellow)]'
+                  : 'text-[var(--accent-red)]'
+            }`}
+          >
+            L{escalationLevel}
+          </span>
+        )}
       </div>
       <div className="flex items-center gap-4 text-xs">
         <div className="flex items-center gap-1">
@@ -45,6 +58,12 @@ export function TopBar() {
         {status?.is_running && (
           <span className="text-[var(--accent-yellow)] animate-pulse font-medium">
             ● Engine Running
+          </span>
+        )}
+        {isRunning && (
+          <span className="flex items-center gap-1 text-[var(--accent-red)] animate-pulse font-medium">
+            <span className="w-2 h-2 rounded-full bg-[var(--accent-red)]" />
+            ATACCO IN CORSO
           </span>
         )}
       </div>
