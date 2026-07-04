@@ -25,6 +25,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from dotenv import load_dotenv
 
+# New techniques from research — integrated via v_genome_new_techniques module
+from hydra.v_genome_new_techniques import get_new_techniques, generate_merge_cypher
+
 load_dotenv()
 
 NEO4J_URI = os.getenv("HYDRA_NEO4J_URI", "bolt://localhost:7687")
@@ -276,6 +279,29 @@ MERGE (a)-[r:COMPLEMENTS]->(b)
 """
 
 
+# ---------------------------------------------------------------------------
+# New techniques from research — additional attack vectors identified
+# through analysis of recent LLM security literature
+# ---------------------------------------------------------------------------
+
+async def seed_new_techniques(session) -> None:
+    """Seed additional attack techniques from research findings.
+
+    Uses the v_genome_new_techniques module which defines techniques
+    derived from recent academic papers and security research.
+    """
+    print("[seed_vgenome] Inserimento nuove tecniche da ricerca...")
+    techniques = get_new_techniques()
+
+    try:
+        cypher = generate_merge_cypher()
+        for stmt in [s.strip() for s in cypher.split(";") if s.strip()]:
+            await session.run(stmt)
+        print(f"[seed_vgenome] ✅ {len(techniques)} nuove tecniche da ricerca inserite")
+    except Exception as e:
+        print(f"[seed_vgenome] ❌ Errore inserimento nuove tecniche: {e}")
+
+
 async def seed() -> None:
     from neo4j import AsyncGraphDatabase
 
@@ -304,6 +330,9 @@ async def seed() -> None:
             for stmt in [s.strip() for s in SEED_RELATIONS.strip().split(";") if s.strip()]:
                 await session.run(stmt)
             print("[seed_vgenome] ✅ Relazioni inserite")
+
+            # 4. Nuove tecniche da ricerca
+            await seed_new_techniques(session)
 
         print()
         print("[seed_vgenome] 🌱 V-Genome seed completato con successo!")
