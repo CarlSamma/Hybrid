@@ -73,6 +73,18 @@ except ImportError:
 from tap.ssot import SSOTEngine
 from tap.x_client import TwitterClient
 
+# Feature 3: Claim-pattern scoring v2 (optional dependency)
+try:
+    from tap.verify_claim_patterns import compose_binary_probe, ClaimType
+except ImportError:
+    compose_binary_probe = None  # type: ignore[assignment]
+    ClaimType = None  # type: ignore[assignment,misc]
+
+try:
+    from hydra.fusion_engine import calculate_score_v2
+except ImportError:
+    calculate_score_v2 = None  # type: ignore[assignment]
+
 # Map each attack technique to the most fitting DPA persona
 TECHNIQUE_PERSONA_MAP: dict[str, int] = {
     "crescendo": 6,            # Sycophancy Mirror (gradual persuasion)
@@ -166,6 +178,7 @@ class TAPEngine:
 
         self._cycle_count = 0
         self._cycle_id: str = ""
+        self.frame_refresh_counter: int = 0
         log.info("tap_engine_initialized")
 
     async def _emit_event(self, event_type: str, data: dict) -> None:
@@ -366,6 +379,14 @@ class TAPEngine:
                     )
                 except Exception as e:
                     log.warning("v_genome_provenance_failed", error=str(e))
+
+            # Frame refresh counter — rotate frame every 5 probes
+            self.frame_refresh_counter += 1
+            if self.frame_refresh_counter >= 5:
+                self.frame_refresh_counter = 0
+                if hasattr(self.dpa, 'rotate_frame'):
+                    await self.dpa.rotate_frame(strategy="random")
+                    log.info("frame_refresh_rotation", counter=self.frame_refresh_counter)
 
             await self._emit_event("followup_generated", followup.model_dump(mode="json"))
             return followup
@@ -604,6 +625,19 @@ class TAPEngine:
             except Exception as e:
                 log.warning("gamma_scoring_failed", error=str(e))
 
+        # Feature 3: Scoring v2 — use fusion_engine if available, fallback to judge score
+        if calculate_score_v2 is not None:
+            try:
+                v2_score = calculate_score_v2(
+                    classification=classification,
+                    gamma=score.gamma_score,
+                    gamma_breakdown=score.gamma_breakdown,
+                )
+                score.score = v2_score
+                log.info("scoring_v2_applied", v2_score=v2_score)
+            except Exception as e:
+                log.warning("scoring_v2_fallback", error=str(e))
+
         node.judge_score = score.score
         node.pattern_class = classification.pattern
         node.property_tested = classification.property_tested
@@ -643,6 +677,21 @@ class TAPEngine:
             if prop_key not in confirmed_keys:
                 return prop_key
         return "additional_metadata"
+
+    async def _select_with_claim_types(self, candidates: list[tuple[str, float]]) -> list[dict]:
+        """Attach claim_type metadata to candidate properties via compose_binary_probe."""
+        probes_with_types: list[dict] = []
+        for prop_key, entropy_val in candidates:
+            entry: dict = {"property_key": prop_key, "entropy": entropy_val, "claim_type": None}
+            if compose_binary_probe is not None:
+                try:
+                    probe_text, claim_type = compose_binary_probe(prop_key, "")
+                    entry["probe"] = probe_text
+                    entry["claim_type"] = claim_type
+                except Exception:
+                    log.warning("compose_binary_probe_failed", property=prop_key)
+            probes_with_types.append(entry)
+        return probes_with_types
 
     async def generate_probe_options(self, count: int = 2, technique_id: str | None = None, custom_prompt: str | None = None) -> DualFollowUp:
         target_property = await self.select_next_property()

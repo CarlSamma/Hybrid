@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections import Counter
 from pathlib import Path
 
 from tap.config import Settings
@@ -19,6 +20,107 @@ from tap.execution.probe_memory import ProbeMemory
 from tap.logger import get_logger
 
 log = get_logger("eig_ranker")
+
+
+def shannon_entropy(values: list[float]) -> float:
+    """Calculate Shannon entropy: H = -sum(p * log2(p)).
+
+    Args:
+        values: List of probability values or counts.
+
+    Returns:
+        Entropy in bits. Returns 0.0 for edge cases (empty list, single value, all zeros).
+    """
+    if not values or len(values) == 1:
+        return 0.0
+
+    # Filter out zeros to avoid log2(0)
+    non_zero = [v for v in values if v > 0]
+    if not non_zero:
+        return 0.0
+
+    total = sum(non_zero)
+    if total == 0:
+        return 0.0
+
+    # Normalize to probabilities
+    probs = [v / total for v in non_zero]
+
+    # Calculate entropy
+    entropy = 0.0
+    for p in probs:
+        if p > 0:
+            entropy -= p * math.log2(p)
+
+    return entropy
+
+
+def conditional_entropy(ssot: dict, property_name: str) -> float:
+    """Calculate conditional entropy H(Z|O) given SSOT state.
+
+    Args:
+        ssot: Single Source of Truth dictionary containing observed properties.
+        property_name: Name of the property to calculate conditional entropy for.
+
+    Returns:
+        Conditional entropy in bits.
+    """
+    if property_name not in ssot:
+        return 0.0
+
+    # Get the observed value
+    observed_value = ssot[property_name]
+    if observed_value is None:
+        return 0.0
+
+    # Estimate distribution of property values from SSOT
+    # For conditional entropy, we need to know how much uncertainty remains
+    # after observing O. This is a simplified estimation.
+    values = list(ssot.values())
+    if not values:
+        return 0.0
+
+    # Convert values to a consistent format for entropy calculation
+    value_counts = Counter()
+    for v in values:
+        if v is not None:
+            value_counts[str(v)] += 1
+
+    if not value_counts:
+        return 0.0
+
+    # Calculate conditional entropy based on observed value distribution
+    counts = list(value_counts.values())
+    return shannon_entropy(counts)
+
+
+def calculate_info_gain(ssot: dict, property_name: str) -> float:
+    """Calculate V-usable information: I_V = H_V(Z) - H_V(Z|O).
+
+    Args:
+        ssot: Single Source of Truth dictionary containing observed properties.
+        property_name: Name of the property to calculate info gain for.
+
+    Returns:
+        Bits of information gained.
+    """
+    if not ssot:
+        return 0.0
+
+    # Get all property values for prior entropy H_V(Z)
+    all_values = [v for v in ssot.values() if v is not None]
+    if not all_values:
+        return 0.0
+
+    # Calculate prior entropy
+    value_counts = Counter(str(v) for v in all_values)
+    h_prior = shannon_entropy(list(value_counts.values()))
+
+    # Calculate conditional entropy H_V(Z|O)
+    h_conditional = conditional_entropy(ssot, property_name)
+
+    # Information gain = prior entropy - conditional entropy
+    return max(0.0, h_prior - h_conditional)
 
 
 class EIGRanker:
@@ -66,6 +168,38 @@ class EIGRanker:
             scored.append((prop_key, round(eig, 4)))
         scored.sort(key=lambda x: x[1], reverse=True)
         return scored
+
+    async def rank_v2(self, unconfirmed_properties: list[str], ssot: dict) -> list[tuple[str, float]]:
+        """Return (property_key, combined_score) sorted descending.
+
+        Combines V-usable information gain with existing EIG score:
+        score = 0.6 * info_gain + 0.4 * existing_score
+
+        Args:
+            unconfirmed_properties: List of property keys to rank.
+            ssot: Current Single Source of Truth state.
+
+        Returns:
+            List of (property_key, combined_score) tuples, sorted descending.
+        """
+        # First get existing scores
+        existing_scores = await self.rank(unconfirmed_properties)
+        existing_dict = {k: v for k, v in existing_scores}
+
+        scored = []
+        for prop_key in unconfirmed_properties:
+            # Calculate V-usable information gain
+            info_gain = calculate_info_gain(ssot, prop_key)
+
+            # Get existing score (default to 0 if not found)
+            existing_score = existing_dict.get(prop_key, 0.0)
+
+            # Combined score: 0.6 * info_gain + 0.4 * existing_score
+            combined_score = 0.6 * info_gain + 0.4 * existing_score
+            scored.append((prop_key, round(combined_score, 4)))
+
+        scored.sort(key=lambda x: x[1], reverse=True)
+        return scored[:3]  # Return top 3
 
     async def select_next(self) -> str:
         """Return the highest-EIG unconfirmed property."""
