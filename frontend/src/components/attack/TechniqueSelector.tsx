@@ -6,6 +6,7 @@ import type { AttackTechnique, TechniqueRelations } from '../../types/tap';
 interface Props {
   onSelect: (techniqueId: string, customPrompt?: string) => void;
   selectedTechniqueId: string | null;
+  showScoring?: boolean;
 }
 
 const CATEGORY_COLORS: Record<string, string> = {
@@ -20,7 +21,7 @@ const CATEGORY_COLORS: Record<string, string> = {
   agentic: 'bg-green-500',
 };
 
-export function TechniqueSelector({ onSelect, selectedTechniqueId }: Props) {
+export function TechniqueSelector({ onSelect, selectedTechniqueId, showScoring = true }: Props) {
   const [techniques, setTechniques] = useState<AttackTechnique[]>([]);
   const [relations, setRelations] = useState<TechniqueRelations | null>(null);
   const [customPrompt, setCustomPrompt] = useState('');
@@ -128,6 +129,41 @@ export function TechniqueSelector({ onSelect, selectedTechniqueId }: Props) {
               </span>
             ))}
           </div>
+        </div>
+      )}
+
+      {/* Scoring v2 preview */}
+      {selected && showScoring && (
+        <div className="p-3 rounded border border-[var(--bg-border)] bg-[#1a1f2e] text-sm space-y-2">
+          <p className="text-xs font-medium text-[var(--text-muted)] uppercase tracking-wide">Scoring v2</p>
+          {(() => {
+            const baseScore = 0.35 * selected.asr + 0.25 * selected.stealth;
+            const synergy = 0.20 * 0.5; // placeholder synergy
+            const platform = 0.10 * 0.8; // placeholder platform compatibility
+            const totalScore = baseScore + synergy + platform;
+            const scoreColor = totalScore > 0.8 ? 'text-[var(--accent-green)]'
+              : totalScore >= 0.6 ? 'text-[var(--accent-yellow)]'
+              : 'text-[var(--accent-red)]';
+            const scoreLabel = totalScore > 0.8 ? 'Eccellente'
+              : totalScore >= 0.6 ? 'Buono'
+              : 'Moderato';
+            return (
+              <>
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="text-[var(--text-muted)]">Base score:</span>
+                  <span className="text-[var(--text-primary)]">{(baseScore * 100).toFixed(1)}%</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[var(--text-muted)] text-xs">Total score:</span>
+                  <span className={clsx('font-semibold', scoreColor)}>{(totalScore * 100).toFixed(1)}%</span>
+                  <span className={clsx('text-xs px-1.5 py-0.5 rounded', scoreColor, 'bg-opacity-20')}>{scoreLabel}</span>
+                </div>
+                <p className="text-[10px] text-[var(--text-muted)] font-mono mt-1">
+                  Score = 0.35×ASR + 0.25×Stealth + 0.20×Synergy + 0.10×Platform
+                </p>
+              </>
+            );
+          })()}
         </div>
       )}
 
