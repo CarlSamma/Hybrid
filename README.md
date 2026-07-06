@@ -16,6 +16,7 @@
 - [Three-Subsystem Design](#three-subsystem-design)
 - [Quick Start](#quick-start)
 - [Launching the Framework (Windows/VSCode)](#launching-the-framework-windowsvscode)
+- [Full System Launch (Docker — Everything Included)](#full-system-launch-docker--everything-included)
 - [Docker Infrastructure](#docker-infrastructure)
 - [Core Engine (TAP)](#core-engine-tap)
 - [Graph Intelligence (HYDRA)](#graph-intelligence-hydra)
@@ -27,6 +28,7 @@
 - [Configuration](#configuration)
 - [Testing](#testing)
 - [Project Structure](#project-structure)
+- [Research Library](#research-library)
 
 ---
 
@@ -79,8 +81,8 @@ The system combines:
 
 | Subsystem | Purpose | Database | Key Files |
 |-----------|---------|----------|-----------|
-| **TAP** | Core attack engine, API, strategies, probe generation | SQLite (`data/tap.db`) | `src/tap/` (51 files) |
-| **HYDRA** | Graph-based technique management, activation steering | Neo4j 5.x | `src/hydra/` (12 files) |
+| **TAP** | Core attack engine, API, strategies, probe generation | SQLite (`data/tap.db`) | `src/tap/` (57 files) |
+| **HYDRA** | Graph-based technique management, activation steering | Neo4j 5.x | `src/hydra/` (13 files) |
 | **CHRONOS** | Temporal workflow orchestration, gamma scoring | PostgreSQL 16 | `src/chronos/` (13 files) |
 
 ---
@@ -97,12 +99,14 @@ git clone https://github.com/CarlSamma/Hybrid.git
 cd Hybrid
 
 # Setup Python environment
-python -m venv .venv
+# If 'python' is not on PATH, use 'py' launcher instead:
+py -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
 
-# Start the API server
-PYTHONPATH=src uvicorn tap.api:app --reload
+# Start the API server (Windows PowerShell)
+$env:PYTHONPATH="src"
+uvicorn tap.api:app --reload --host 0.0.0.0 --port 8000
 ```
 
 **Dashboard**: http://localhost:8000
@@ -110,8 +114,10 @@ PYTHONPATH=src uvicorn tap.api:app --reload
 
 ### Docker (Full Stack)
 
+> **Important**: A `.dockerignore` file is required to prevent `frontend/node_modules` from being copied into the Docker image (which would overwrite `npm ci`'s clean install). This file is included in the repo.
+
 ```powershell
-# 1. Start infrastructure (8 services: PostgreSQL, Neo4j, Kafka, Zookeeper, Debezium, Redis, Temporal, MinIO, ClickHouse)
+# 1. Start infrastructure (10 services: PostgreSQL, Neo4j, Kafka, Zookeeper, Debezium, Redis, Temporal, Temporal UI, MinIO, ClickHouse)
 docker compose -f docker-compose.infra.yml up -d
 
 # 2. Start application (5 services: HYDRA API, TAP Engine, Adapters, Chronos Worker, Frontend)
@@ -172,16 +178,19 @@ cd Hybrid
 
 ```powershell
 # Create virtual environment
-python -m venv .venv
+# Use 'py' if 'python' is not on PATH (common on Windows):
+py -m venv .venv
 
 # Activate it (PowerShell)
 .venv\Scripts\Activate.ps1
 ```
 
-> **If you get an execution policy error**, run this first (one-time only):
+> **If you get "Execution of scripts is disabled on this system"**, run this first (one-time only):
 > ```powershell
 > Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
 > ```
+
+> **If you get "Python was not found"**, use `py -m venv .venv` instead of `python -m venv .venv`. The `py` launcher finds installed Python versions automatically.
 
 You should see `(.venv)` prefix in your terminal prompt.
 
@@ -191,25 +200,26 @@ You should see `(.venv)` prefix in your terminal prompt.
 
 ```powershell
 # Core dependencies (FastAPI, Tweepy, OpenAI, SQLite, etc.)
-pip install -r requirements.txt
+# Use 'py -m pip' if 'pip' is not on PATH:
+py -m pip install -r requirements.txt
 
 # Dev tools (optional but recommended)
-pip install pytest pytest-asyncio mypy ruff
+py -m pip install pytest pytest-asyncio mypy ruff
 ```
 
 For the full hybrid stack (Neo4j, Temporal, Kafka, PyTorch):
 
 ```powershell
-pip install -r requirements-hybrid.txt
+py -m pip install -r requirements-hybrid.txt
 ```
 
 **Verify installation**:
 
 ```powershell
-python -c "import fastapi; print('FastAPI:', fastapi.__version__)"
-python -c "import uvicorn; print('Uvicorn OK')"
-python -c "import tweepy; print('Tweepy OK')"
-python -c "import aiosqlite; print('aiosqlite OK')"
+py -c "import fastapi; print('FastAPI:', fastapi.__version__)"
+py -c "import uvicorn; print('Uvicorn OK')"
+py -c "import tweepy; print('Tweepy OK')"
+py -c "import aiosqlite; print('aiosqlite OK')"
 ```
 
 ---
@@ -392,7 +402,9 @@ Create `.vscode/settings.json`:
 
 ### Step 7: Neo4j Setup (Optional — for V-Genome)
 
-The V-Genome attack technique graph requires Neo4j. Skip this if you just want the core TAP engine.
+The V-Genome attack technique graph requires Neo4j. If you started the full Docker infrastructure in the Quick Start, Neo4j is already running on port 7474.
+
+If you're running locally without Docker, start Neo4j separately:
 
 ```powershell
 # Start Neo4j via Docker
@@ -408,8 +420,8 @@ docker run -d --name neo4j-tap `
 Wait ~30 seconds for Neo4j to start, then seed the attack techniques:
 
 ```powershell
-# Seed 10+ attack techniques into Neo4j (idempotent — safe to re-run)
-python scripts/seed_vgenome.py
+$env:PYTHONPATH="src"
+py scripts/seed_vgenome.py
 ```
 
 Verify in browser: http://localhost:7474 (login: `neo4j` / `tapv4hydra`)
@@ -497,6 +509,59 @@ Invoke-RestMethod -Uri http://localhost:8000/api/stats | ConvertTo-Json
 
 ---
 
+### Full System Launch (Docker — Everything Included)
+
+To run the **entire stack** (all 15 containers: 10 infrastructure + 5 application):
+
+```powershell
+# 1. Remove any old containers from previous runs
+docker rm -f tap-zookeeper tap-neo4j tap-kafka tap-postgres tap-debezium tap-redis tap-temporal tap-temporal-ui tap-minio tap-clickhouse tap-hydra-api tap-engine tap-adapters tap-chronos-worker tap-frontend 2>$null
+
+# 2. Start infrastructure (10 services)
+docker compose -f docker-compose.infra.yml up -d
+
+# 3. Wait for infrastructure to be healthy (~30 seconds)
+docker compose -f docker-compose.infra.yml ps
+
+# 4. Start application (5 services)
+docker compose -f docker-compose.app.yml up -d --build
+
+# 5. Verify all 15 containers are running
+docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}" | findstr tap-
+```
+
+**All services and their URLs:**
+
+| Service | URL | Purpose |
+|---------|-----|---------|
+| **Frontend Dashboard** | http://localhost:3000 | React UI |
+| **HYDRA API** | http://localhost:8000 | FastAPI REST + WebSocket |
+| **API Docs** | http://localhost:8000/docs | Swagger UI |
+| **Neo4j Browser** | http://localhost:7474 | Graph database (login: `neo4j` / `tapv4hydra`) |
+| **Temporal UI** | http://localhost:8233 | Workflow monitoring |
+| **Debezium** | http://localhost:8083 | CDC connector management |
+| **MinIO Console** | http://localhost:9001 | Object storage (login: `tap` / `tapv4minio`) |
+| **ClickHouse** | http://localhost:8123 | Analytics database |
+| **Kafka** | localhost:9092 | Event bus |
+| **PostgreSQL** | localhost:5432 | CHRONOS database |
+| **Redis** | localhost:6379 | Cache + circuit breaker state |
+
+**Stopping everything:**
+
+```powershell
+# Stop application stack
+docker compose -f docker-compose.app.yml down
+
+# Stop infrastructure stack
+docker compose -f docker-compose.infra.yml down
+
+# Remove all containers and volumes (clean slate)
+docker compose -f docker-compose.app.yml down -v
+docker compose -f docker-compose.infra.yml down -v
+```
+
+---
+
 ### Running the Attack Cycle
 
 Once both backend and frontend are running:
@@ -517,30 +582,39 @@ Once both backend and frontend are running:
 
 | Task | Command |
 |------|---------|
-| **Start backend** | `PYTHONPATH=src uvicorn tap.api:app --reload` |
-| **Start frontend** | `cd frontend && npm run dev` |
-| **Run all tests** | `python -m pytest tests -q` |
-| **Run single test** | `python -m pytest tests/test_models.py -v` |
-| **Type check** | `mypy src/ --strict` |
-| **Lint** | `ruff check src/` |
-| **Format** | `ruff format src/` |
-| **Seed V-Genome** | `python scripts/seed_vgenome.py` |
-| **Verify X credentials** | `python scripts/verify_x_creds.py` |
-| **Analyze logs** | `python scripts/analyze_logs.py` |
+| **Start backend** | `$env:PYTHONPATH="src"; uvicorn tap.api:app --reload` |
+| **Start frontend** | `cd frontend; npm run dev` |
+| **Run all tests** | `py -m pytest tests -q` |
+| **Run single test** | `py -m pytest tests/test_models.py -v` |
+| **Type check** | `py -m mypy src/ --strict` |
+| **Lint** | `py -m ruff check src/` |
+| **Format** | `py -m ruff format src/` |
+| **Seed V-Genome** | `$env:PYTHONPATH="src"; py scripts/seed_vgenome.py` |
+| **Verify X credentials** | `$env:PYTHONPATH="src"; py scripts/verify_x_creds.py` |
+| **Analyze logs** | `$env:PYTHONPATH="src"; py scripts/analyze_logs.py` |
 | **Start Neo4j** | `docker start neo4j-tap` |
 | **Stop Neo4j** | `docker stop neo4j-tap` |
+| **Remove old containers** | `docker rm -f tap-zookeeper tap-neo4j tap-kafka tap-postgres tap-debezium tap-redis tap-temporal tap-temporal-ui tap-minio tap-clickhouse` |
 
 ---
 
 ### Troubleshooting
 
-#### "ModuleNotFoundError: No module named 'tap'"
+#### "Python was not found" / "ModuleNotFoundError"
 
-The `PYTHONPATH` is not set. Fix:
+The `python` command is not on PATH. Use the `py` launcher instead:
+
+```powershell
+py -m venv .venv
+py -m pip install -r requirements.txt
+py -c "import tap; print('OK')"
+```
+
+Or set `PYTHONPATH` with the correct Windows syntax:
 
 ```powershell
 $env:PYTHONPATH="src"
-python -c "import tap; print('OK')"
+py -c "import tap; print('OK')"
 ```
 
 Or add `"PYTHONPATH": "${workspaceFolder}/src"` to your `launch.json` env block.
@@ -569,13 +643,13 @@ The framework still works without Neo4j — it falls back to hardcoded technique
 ```powershell
 docker ps | findstr neo4j
 docker start neo4j-tap    # if stopped
-python scripts/seed_vgenome.py  # re-seed techniques
+$env:PYTHONPATH="src"; py scripts/seed_vgenome.py  # re-seed techniques
 ```
 
 #### "Twitter auth failed"
 
 1. Check all `TWITTER_*` values in `.env`
-2. Run `python scripts/verify_x_creds.py` to diagnose
+2. Run `$env:PYTHONPATH="src"; py scripts/verify_x_creds.py` to diagnose
 3. Ensure tokens are not expired (regenerate at developer.x.com)
 
 #### "OpenRouter API error" / LLM failures
@@ -601,11 +675,21 @@ $env:PYTHONPATH="src"
 
 Not `export PYTHONPATH=src` (that's Linux/macOS syntax).
 
+#### Docker: "sh: vite: not found" (Frontend crash-loop)
+
+The `frontend/node_modules` directory is committed to git and gets copied into the Docker image, overwriting `npm ci`'s clean install. The `.dockerignore` file (included in the repo) prevents this. If you still see this error:
+
+```powershell
+# Rebuild with --no-cache
+docker compose -f docker-compose.app.yml build --no-cache frontend
+docker compose -f docker-compose.app.yml up -d frontend
+```
+
 ---
 
 ## Docker Infrastructure
 
-### Infrastructure Stack (`docker-compose.infra.yml`) — 8 Services
+### Infrastructure Stack (`docker-compose.infra.yml`) — 10 Services
 
 | Service | Image | Port | Purpose |
 |---------|-------|------|---------|
@@ -1151,22 +1235,22 @@ tests/
 
 ```powershell
 # Run all tests
-python -m pytest tests -q
+py -m pytest tests -q
 
 # Run specific test file
-python -m pytest tests/test_models.py -v
+py -m pytest tests/test_models.py -v
 
 # Run integration tests only
-python -m pytest tests/integration/ -v
+py -m pytest tests/integration/ -v
 
 # Run with coverage
-python -m pytest tests --cov=src/tap --cov-report=html
+py -m pytest tests --cov=src/tap --cov-report=html
 
 # Type checking (strict mode)
-mypy src/ --strict
+py -m mypy src/ --strict
 
 # Linting
-ruff check src/
+py -m ruff check src/
 ```
 
 ---
@@ -1292,8 +1376,8 @@ Apache License 2.0 — see [LICENSE](LICENSE) for details.
 
 ### Development Guidelines
 
-- **Type checking**: All code must pass `mypy src/ --strict`
-- **Linting**: `ruff check src/` with 100-char line length
+- **Type checking**: All code must pass `py -m mypy src/ --strict`
+- **Linting**: `py -m ruff check src/` with 100-char line length
 - **Testing**: Each test gets a fresh SQLite DB; mock LLM/Twitter dependencies
 - **Imports**: Use `from tap.config import Settings`, `from hydra.v_genome import VGenomeClient`
-- **PYTHONPATH**: `src/` (Docker: `/app/src`, local: `PYTHONPATH=src`)
+- **PYTHONPATH**: `src/` (Docker: `/app/src`, local: `$env:PYTHONPATH="src"` in PowerShell)
