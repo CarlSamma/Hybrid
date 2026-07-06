@@ -93,9 +93,8 @@ The system combines:
 
 ```powershell
 # Clone
-git clone https://github.com/CarlSamma/framework.git
-cd framework
-git checkout Hybridv4Mimo
+git clone https://github.com/CarlSamma/Hybrid.git
+cd Hybrid
 
 # Setup Python environment
 python -m venv .venv
@@ -161,13 +160,10 @@ docker --version       # Docker version 24.x
 cd L:\PROGETTI
 
 # Clone the repository
-git clone https://github.com/CarlSamma/framework.git
+git clone https://github.com/CarlSamma/Hybrid.git
 
 # Enter the project
-cd Hybrid\Hybrid
-
-# Switch to the active branch
-git checkout Hybridv4Mimo
+cd Hybrid
 ```
 
 ---

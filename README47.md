@@ -37,13 +37,10 @@ code --version        # deve mostrare VSCode
 cd D:\PROGETTI
 
 # Clona il repository
-git clone https://github.com/CarlSamma/framework.git
+git clone https://github.com/CarlSamma/Hybrid.git
 
 # Entra nella directory
-cd framework
-
-# Checkout della branch Hybridv4Mimo
-git checkout Hybridv4Mimo
+cd Hybrid
 ```
 
 ---
@@ -437,7 +434,7 @@ framework/
 ## Risorse
 
 - **Documentazione API**: http://localhost:8000/docs
-- **GitHub**: https://github.com/CarlSamma/framework
+- **GitHub**: https://github.com/CarlSamma/Hybrid
 - **Branch**: `Hybridv4Mimo`
 
 ---
