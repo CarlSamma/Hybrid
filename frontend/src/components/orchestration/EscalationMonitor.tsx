@@ -2,12 +2,12 @@ import { useState, useEffect } from 'react';
 import { clsx } from 'clsx';
 
 interface Props {
-  currentLevel: number;
-  probeCount: number;
-  cooldownRemaining: number;
-  frameName: string;
-  onAdvanceLevel: () => void;
-  onReset: () => void;
+  currentLevel?: number;
+  probeCount?: number;
+  cooldownRemaining?: number;
+  frameName?: string;
+  onAdvanceLevel?: () => void;
+  onReset?: () => void;
 }
 
 const LEVEL_NAMES = [
@@ -41,12 +41,12 @@ function formatTime(seconds: number): string {
 }
 
 export function EscalationMonitor({
-  currentLevel,
-  probeCount,
-  cooldownRemaining: initialCooldown,
-  frameName,
-  onAdvanceLevel,
-  onReset,
+  currentLevel = 1,
+  probeCount = 0,
+  cooldownRemaining: initialCooldown = 0,
+  frameName = '',
+  onAdvanceLevel = () => {},
+  onReset = () => {},
 }: Props) {
   const [cooldown, setCooldown] = useState(initialCooldown);
 

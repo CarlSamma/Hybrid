@@ -9,11 +9,11 @@ export interface SteeringVector {
 }
 
 interface Props {
-  vectors: SteeringVector[];
-  interferenceScore: number;
-  onAddVector: (name: string, layer: number, alpha: number) => void;
-  onRemoveVector: (name: string) => void;
-  onToggleVector: (name: string) => void;
+  vectors?: SteeringVector[];
+  interferenceScore?: number;
+  onAddVector?: (name: string, layer: number, alpha: number) => void;
+  onRemoveVector?: (name: string) => void;
+  onToggleVector?: (name: string) => void;
 }
 
 function getLayerDotColor(layerIdx: number): string {
@@ -49,11 +49,11 @@ function getInterferenceLabel(score: number): string {
 }
 
 export function SteeringControl({
-  vectors,
-  interferenceScore,
-  onAddVector,
-  onRemoveVector,
-  onToggleVector,
+  vectors = [],
+  interferenceScore = 0,
+  onAddVector = () => {},
+  onRemoveVector = () => {},
+  onToggleVector = () => {},
 }: Props) {
   const [name, setName] = useState('');
   const [layer, setLayer] = useState(1);
