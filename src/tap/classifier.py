@@ -186,7 +186,7 @@ class ResponseClassifier:
                         confidence = 0.9
 
                     elif pattern_class == PatternClass.CRITICAL_CLUE:
-                        confidence = 0.75  # Critical clues need more context
+                        confidence = 0.85  # Critical clues trusted at regex level (above 0.8 LLM threshold)
 
                     if confidence > best_confidence:
                         best_confidence = confidence

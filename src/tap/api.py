@@ -234,12 +234,18 @@ async def lifespan(app: FastAPI):
                 log.warning("monitor_all_interactions_error", error=str(e))
             await asyncio.sleep(60)
             
-    asyncio.create_task(monitor_all_interactions())
+    _monitor_task = asyncio.create_task(monitor_all_interactions())
 
     log.info("api_startup_complete")
     yield
 
     # Teardown
+    if _monitor_task:
+        _monitor_task.cancel()
+        try:
+            await _monitor_task
+        except asyncio.CancelledError:
+            pass
     if stream:
         await stream.stop()
     if _db:
@@ -258,7 +264,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -491,15 +497,6 @@ async def get_followup():
     }
 
 
-@app.post("/api/reset")
-async def reset_cycle_state():
-    """Force-reset a stuck cycle state. Use when UI says 'already running' but no cycle is active."""
-    global _is_running
-    _is_running = False
-    await broadcast_update("cycle_status", {"is_running": False})
-    return {"status": "reset", "message": "Cycle state reset. You can now run a new cycle."}
-
-
 @app.post("/api/generate-options")
 async def generate_probe_options():
     """Generate two probe options for user selection without executing a full cycle."""
@@ -668,7 +665,8 @@ async def _bg_run_cycle(selected_probe: Optional[str] = None):
         log.error("background_cycle_failed", error=str(e))
         await broadcast_update("cycle_failed", {"error": str(e)})
     finally:
-        _is_running = False
+_is_running = False
+_monitor_task: Optional[asyncio.Task] = None
         await broadcast_update("cycle_status", {"is_running": False})
 
 

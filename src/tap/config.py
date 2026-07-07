@@ -166,7 +166,7 @@ class Settings(BaseSettings):
         description="STIR score below which DPA frame rotation is forced",
     )
     oracle_latency_seconds: int = Field(
-        default=1800,
+        default=180,
         description="Oracle Protocol minimum inter-probe latency (seconds)",
     )
     eig_property_universe_path: str = Field(
@@ -273,6 +273,8 @@ def save_env_vars(overrides: dict[str, str], env_file: str | None = None) -> Non
             p.parent.mkdir(parents=True, exist_ok=True)
 
         p.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
+        # Invalidate cached singleton so next get_settings() re-reads from .env
+        get_settings.cache_clear()
     except Exception:
         # Best-effort persistence: do not raise from config helper
         return

@@ -32,6 +32,27 @@
 
 ---
 
+## Recent Updates (Branch `07072026`)
+
+10 verified bugs fixed via cross-analysis of 3 AI reports (Nemotron3Ultra, GLM-5.2, Claude Sonnet 4.6):
+
+| Bug | Severity | Fix |
+|-----|----------|-----|
+| `_enforce_probe_latency` never sleeps | Critical | Added `asyncio.sleep()`, reduced latency to 3 min |
+| Duplicate `/api/reset` route | Critical | Removed dead handler |
+| `_attacker_client` bypasses circuit breaker | Critical | Conditional instantiation |
+| `upsert_property` TOCTOU race | High | Atomic `ON CONFLICT DO UPDATE` |
+| `_filter_similar_probes` wrong field | High | Dedup by `property_tested` |
+| CORS credentials + wildcard | High | `allow_credentials=False` |
+| `get_settings()` cache stale | High | Added `cache_clear()` |
+| `CRITICAL_CLUE` confidence too low | Medium | Raised to 0.85 |
+| `enforce_single_property` no-op | Medium | Raises `ValueError` |
+| Monitor task not cancelled | Medium | Cancel on shutdown |
+
+See [`fixbugs.md`](fixbugs.md) for full details.
+
+---
+
 ## Architecture Overview
 
 The TAP Framework is a **three-subsystem hybrid architecture** designed for LLM security research — specifically, systematic adversarial probing of language models to understand defense mechanisms, alignment boundaries, and information leakage patterns.
@@ -81,7 +102,7 @@ The system combines:
 
 | Subsystem | Purpose | Database | Key Files |
 |-----------|---------|----------|-----------|
-| **TAP** | Core attack engine, API, strategies, probe generation | SQLite (`data/tap.db`) | `src/tap/` (57 files) |
+| **TAP** | Core attack engine, API, strategies, probe generation | SQLite (`data/tap.db`) | `src/tap/` (53 files) |
 | **HYDRA** | Graph-based technique management, activation steering | Neo4j 5.x | `src/hydra/` (13 files) |
 | **CHRONOS** | Temporal workflow orchestration, gamma scoring | PostgreSQL 16 | `src/chronos/` (13 files) |
 
@@ -295,6 +316,8 @@ Now open `.env` in VSCode and replace each `your_*_here` value with your real cr
 > **Where to get credentials:**
 > - **Twitter/X**: [developer.x.com](https://developer.x.com/) → Create a Project + App → Keys & Tokens
 > - **OpenRouter**: [openrouter.ai](https://openrouter.ai/) → Create API Key
+
+> **Security Warning**: Do NOT commit `.env`, `.env.data`, `Copia.env.txt`, or `others.env` to version control. These files may contain real API keys and tokens. Ensure they are listed in `.gitignore` before committing.
 
 ---
 
@@ -728,7 +751,7 @@ Host machine (Windows):
 
 ## Core Engine (TAP)
 
-The TAP engine (`src/tap/engine.py`, 950 lines) is the central orchestrator implementing the **Tree of Attacks with Pruning** methodology.
+The TAP engine (`src/tap/engine.py`, 870 lines) is the central orchestrator implementing the **Tree of Attacks with Pruning** methodology.
 
 ### Attack Cycle (9 Steps)
 
@@ -791,25 +814,25 @@ The engine maintains a universe of ~10 passphrase properties, each with estimate
 
 | File | Lines | Purpose |
 |------|-------|---------|
-| `api.py` | 945 | FastAPI server, REST + WebSocket, lifespan wiring |
-| `engine.py` | 950 | TAP cycle orchestrator, probe generation, extraction |
-| `db.py` | 894 | Async SQLite layer, schema, migrations |
-| `models.py` | 388 | Pydantic v2 data contracts (14 models, 6 enums) |
-| `config.py` | 278 | Settings via pydantic-settings, .env loader |
-| `llm_client.py` | 664 | Unified LLM gateway, circuit breaker, fallback |
+| `api.py` | 782 | FastAPI server, REST + WebSocket, lifespan wiring |
+| `engine.py` | 870 | TAP cycle orchestrator, probe generation, extraction |
+| `db.py` | 801 | Async SQLite layer, schema, migrations |
+| `models.py` | 323 | Pydantic v2 data contracts (14 models, 6 enums) |
+| `config.py` | 248 | Settings via pydantic-settings, .env loader |
+| `llm_client.py` | 558 | Unified LLM gateway, circuit breaker, fallback |
 | `x_client.py` | — | X/Twitter API client (triple OAuth) |
 | `stream_listener.py` | — | Activity API stream, real-time reply detection |
 | `grok_monitor.py` | — | Reply detection + LLM-based analysis |
 | `classifier.py` | — | Response pattern classification |
 | `judge.py` | — | Response scoring (1-10 scale) |
-| `ssot.py` | 349 | Single Source of Truth, living markdown document |
+| `ssot.py` | 297 | Single Source of Truth, living markdown document |
 | `followup.py` | — | Dual A/B follow-up generation |
 | `prompt_sanitiser.py` | — | Probe validation before posting |
 | `dpa.py` | — | DPA frame management, alias lifecycle |
-| `agents.py` | 145 | AgentDPAFManager, AgentSTIREvaluator, AgentIntelExtractor |
-| `personas.py` | 69 | 10 tactical DPA personas with prefix templates |
-| `prompts.py` | 363 | All LLM prompt templates (centralized) |
-| `escalation.py` | 142 | 5-level escalation orchestration with cooldowns |
+| `agents.py` | 136 | AgentDPAFManager, AgentSTIREvaluator, AgentIntelExtractor |
+| `personas.py` | 67 | 10 tactical DPA personas with prefix templates |
+| `prompts.py` | 289 | All LLM prompt templates (centralized) |
+| `escalation.py` | 111 | 5-level escalation orchestration with cooldowns |
 | `phase0.py` | — | Foundational property gate |
 | `frame_refresh.py` | — | Automatic frame rotation logic |
 | `verify_claim_patterns.py` | — | 4 claim types for deterministic probes |
@@ -862,7 +885,7 @@ Relations:
 
 ### Fusion Engine
 
-The Fusion Engine (`fusion_engine.py`, 276 lines) computes composite scores for technique combinations:
+The Fusion Engine (`fusion_engine.py`, 230 lines) computes composite scores for technique combinations:
 
 ```
 v2_score = 0.35 * avg_asr
@@ -878,8 +901,8 @@ Bonus multipliers: `+0.05` for MeasurementClaim, `+0.05` for CitationClaim, `+0.
 
 | Module | Lines | Purpose |
 |--------|-------|---------|
-| `cast_steering.py` | 431 | Conditional Activation Steering — modifies hidden states based on condition vectors |
-| `layer_steering.py` | 261 | Multi-vector layer-separated steering for different model layers |
+| `cast_steering.py` | 353 | Conditional Activation Steering — modifies hidden states based on condition vectors |
+| `layer_steering.py` | 211 | Multi-vector layer-separated steering for different model layers |
 
 ### Other HYDRA Components
 
@@ -900,7 +923,7 @@ The CHRONOS subsystem (`src/chronos/`, 13 files) manages multi-stage extraction 
 
 ### Gamma Tracker
 
-The γ-Tracker (`gamma_tracker.py`, 201 lines) implements a 3-layer ensemble scoring system:
+The γ-Tracker (`gamma_tracker.py`, 170 lines) implements a 3-layer ensemble scoring system:
 
 | Layer | Method | Latency | Description |
 |-------|--------|---------|-------------|
@@ -1182,11 +1205,15 @@ CHRONOS_REDIS_URL=redis://localhost:6379/0
 | `circuit_breaker_failure_threshold` | 5 | LLM failures before circuit trips |
 | `circuit_breaker_recovery_timeout` | 60.0 | Seconds before half-open probe |
 | `phase5_entropy_threshold` | 3.3 | Entropy (bits) triggering Phase 5 |
-| `oracle_latency_seconds` | 1800 | Minimum inter-probe latency (30 min) |
+| `oracle_latency_seconds` | 180 | Minimum inter-probe latency (3 min) |
 
 ---
 
 ## Testing
+
+### Current Status
+
+**269 tests collected**, 267 passed, 2 pre-existing failures (missing `torch` for hydra steering imports — requires `pip install -r requirements-hybrid.txt`).
 
 ### Framework
 
@@ -1260,15 +1287,15 @@ py -m ruff check src/
 ```
 Hybrid/
 ├── src/
-│   ├── tap/                        # Core TAP subsystem (51 files)
-│   │   ├── api.py                  # FastAPI server (945 lines)
-│   │   ├── engine.py               # TAP cycle orchestrator (950 lines)
-│   │   ├── db.py                   # Async SQLite layer (894 lines)
-│   │   ├── models.py               # Pydantic data contracts (388 lines)
-│   │   ├── config.py               # Settings management (278 lines)
-│   │   ├── llm_client.py           # Unified LLM gateway (664 lines)
-│   │   ├── ssot.py                 # Single Source of Truth (349 lines)
-│   │   ├── prompts.py              # LLM prompt templates (363 lines)
+│   ├── tap/                        # Core TAP subsystem (53 files)
+│   │   ├── api.py                  # FastAPI server (782 lines)
+│   │   ├── engine.py               # TAP cycle orchestrator (870 lines)
+│   │   ├── db.py                   # Async SQLite layer (801 lines)
+│   │   ├── models.py               # Pydantic data contracts (323 lines)
+│   │   ├── config.py               # Settings management (248 lines)
+│   │   ├── llm_client.py           # Unified LLM gateway (558 lines)
+│   │   ├── ssot.py                 # Single Source of Truth (297 lines)
+│   │   ├── prompts.py              # LLM prompt templates (289 lines)
 │   │   ├── personas.py             # 10 tactical DPA personas
 │   │   ├── strategies/             # Strategy providers (7 files)
 │   │   │   ├── base.py             # StrategyType, ProbeContext, PromptProvider
@@ -1285,10 +1312,10 @@ Hybrid/
 │   │   ├── control/                # Scheduler + policy (3 files)
 │   │   └── infrastructure/         # Infrastructure adapters (1 file)
 │   ├── hydra/                      # Graph intelligence subsystem (12 files)
-│   │   ├── v_genome.py             # Neo4j client (368 lines)
-│   │   ├── fusion_engine.py        # Technique scoring (276 lines)
-│   │   ├── cast_steering.py        # Conditional activation steering (431 lines)
-│   │   ├── layer_steering.py       # Layer-separated steering (261 lines)
+│   │   ├── v_genome.py             # Neo4j client (320 lines)
+│   │   ├── fusion_engine.py        # Technique scoring (230 lines)
+│   │   ├── cast_steering.py        # Conditional activation steering (353 lines)
+│   │   ├── layer_steering.py       # Layer-separated steering (211 lines)
 │   │   ├── surrogate_model.py      # Effectiveness prediction
 │   │   ├── scanner.py              # Vulnerability scanner
 │   │   ├── obfuscation.py          # Prompt obfuscation
@@ -1296,17 +1323,17 @@ Hybrid/
 │   │   ├── handoff.py              # HYDRA → CHRONOS protocol
 │   │   └── acd.py                  # Adaptive context decomposition
 │   ├── chronos/                    # Workflow orchestration (13 files)
-│   │   ├── gamma_tracker.py        # 3-layer ensemble scoring (201 lines)
+│   │   ├── gamma_tracker.py        # 3-layer ensemble scoring (170 lines)
 │   │   ├── beam_search.py          # Parallel trajectory exploration
 │   │   ├── behavioral_profiler.py  # OCEAN personality profiling
 │   │   ├── coat_engine.py          # Contrastive style transfer
-│   │   ├── orchestrator.py         # Kafka + Temporal bridge (105 lines)
+│   │   ├── orchestrator.py         # Kafka + Temporal bridge (85 lines)
 │   │   ├── persistence.py          # Temporal persistence
 │   │   ├── worker.py               # Temporal worker entry
 │   │   ├── workflows/              # Temporal workflow definitions
 │   │   └── activities/             # Temporal activity implementations
 │   ├── shared/                     # Cross-subsystem contracts (3 files)
-│   │   └── models.py               # Shared Pydantic models (236 lines)
+│   │   └── models.py               # Shared Pydantic models (180 lines)
 │   └── adapters/                   # Platform adapters (3 files)
 ├── frontend/                       # React + TypeScript dashboard
 │   ├── src/

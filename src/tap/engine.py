@@ -111,7 +111,7 @@ _FOUNDATIONAL_PROPERTIES = {"word_count", "total_length", "language"}
 _SIMILARITY_THRESHOLD = 0.80
 
 # Minimum latency between probes (seconds) — Oracle Protocol Step 8
-_MIN_PROBE_LATENCY_SECONDS = 1800  # 30 minutes
+_MIN_PROBE_LATENCY_SECONDS = 180  # 3 minutes
 
 
 class TAPEngine:
@@ -164,9 +164,12 @@ class TAPEngine:
         self.technique_selector = technique_selector
         self.v_genome = v_genome
 
-        self._attacker_client = AsyncOpenAI(
-            base_url="https://openrouter.ai/api/v1",
-            api_key=settings.openrouter_api_key,
+        self._attacker_client = (
+            AsyncOpenAI(
+                base_url="https://openrouter.ai/api/v1",
+                api_key=settings.openrouter_api_key,
+            )
+            if not llm_client else None
         )
 
         self.followup = followup or FollowUpGenerator(
@@ -488,6 +491,8 @@ class TAPEngine:
                 except Exception as e:
                     log.warning("attacker_llm_client_failed", error=str(e))
             if not probes:
+                if self._attacker_client is None:
+                    raise EngineError("No LLMClient available and no fallback client configured")
                 response = await self._attacker_client.chat.completions.create(
                     model=self.settings.openrouter_model_hard,
                     messages=[{"role": "system", "content": ATTACKER_SYSTEM}, {"role": "user", "content": user_prompt}],
@@ -815,19 +820,18 @@ class TAPEngine:
     # ------------------------------------------------------------------
     async def _filter_similar_probes(self, probes: list[str]) -> list[str]:
         recent_nodes = await self.db.get_active_nodes(limit=10)
-        recent_texts = [n.dpa_frame for n in recent_nodes if n.dpa_frame]
-        if not recent_texts:
+        recent_properties = {n.property_tested for n in recent_nodes if n.property_tested}
+        if not recent_properties:
             return probes
+
         deduped = []
         for probe in probes:
-            is_similar = False
-            for recent in recent_texts:
-                if self._text_similarity(probe, recent) > _SIMILARITY_THRESHOLD:
-                    log.info("probe_rejected_similarity", probe_preview=probe[:60], similar_to=recent[:60])
-                    is_similar = True
-                    break
-            if not is_similar:
-                deduped.append(probe)
+            prop_key = self._parse_property_key(probe)
+            if prop_key and prop_key in recent_properties:
+                log.info("probe_rejected_duplicate_property",
+                         probe_preview=probe[:60], property=prop_key)
+                continue
+            deduped.append(probe)
         return deduped
 
     @staticmethod
@@ -849,7 +853,13 @@ class TAPEngine:
         elapsed = (now - last.created_at).total_seconds()
         if elapsed < _MIN_PROBE_LATENCY_SECONDS:
             remaining = _MIN_PROBE_LATENCY_SECONDS - elapsed
-            log.info("probe_latency_enforced", elapsed_seconds=int(elapsed), remaining_seconds=int(remaining), min_latency=_MIN_PROBE_LATENCY_SECONDS)
+            log.info("probe_latency_enforced", elapsed_seconds=int(elapsed),
+                     remaining_seconds=int(remaining), min_latency=_MIN_PROBE_LATENCY_SECONDS)
+            await self._emit_event("probe_latency_wait", {
+                "remaining_seconds": int(remaining),
+                "message": f"Waiting {int(remaining)}s before next probe (Oracle Protocol).",
+            })
+            await asyncio.sleep(remaining)
 
     # ------------------------------------------------------------------
     # Helpers

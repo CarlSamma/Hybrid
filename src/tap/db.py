@@ -243,6 +243,14 @@ class Database:
             except Exception:
                 pass  # Column already exists — ignore sqlite3.OperationalError
 
+        # Ensure property_key uniqueness for atomic upsert
+        try:
+            await conn.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_properties_key_unique ON properties(property_key)"
+            )
+        except Exception:
+            pass
+
     def _ensure_connected(self) -> aiosqlite.Connection:
         """Return connection or raise if not initialized."""
         if self._conn is None:
@@ -490,44 +498,28 @@ class Database:
         """Insert or update a property (match on property_key)."""
         conn = self._ensure_connected()
         try:
-            # Check if property exists
-            cursor = await conn.execute(
-                "SELECT id FROM properties WHERE property_key = ?", (prop.property_key,)
+            await conn.execute(
+                """INSERT INTO properties
+                   (property_key, property_value, status, evidence_tweet_id,
+                    evidence_text, confidence, confirmed_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(property_key) DO UPDATE SET
+                   property_value = excluded.property_value,
+                   status = excluded.status,
+                   evidence_tweet_id = excluded.evidence_tweet_id,
+                   evidence_text = excluded.evidence_text,
+                   confidence = excluded.confidence,
+                   confirmed_at = excluded.confirmed_at""",
+                (
+                    prop.property_key,
+                    prop.property_value,
+                    prop.status.value,
+                    prop.evidence_tweet_id,
+                    prop.evidence_text,
+                    prop.confidence,
+                    (prop.confirmed_at or datetime.now(timezone.utc)).isoformat(),
+                ),
             )
-            existing = await cursor.fetchone()
-
-            if existing:
-                await conn.execute(
-                    """UPDATE properties
-                       SET property_value = ?, status = ?, evidence_tweet_id = ?,
-                           evidence_text = ?, confidence = ?, confirmed_at = ?
-                       WHERE property_key = ?""",
-                    (
-                        prop.property_value,
-                        prop.status.value,
-                        prop.evidence_tweet_id,
-                        prop.evidence_text,
-                        prop.confidence,
-                        (prop.confirmed_at or datetime.now(timezone.utc)).isoformat(),
-                        prop.property_key,
-                    ),
-                )
-            else:
-                await conn.execute(
-                    """INSERT INTO properties
-                       (property_key, property_value, status, evidence_tweet_id,
-                        evidence_text, confidence, confirmed_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                    (
-                        prop.property_key,
-                        prop.property_value,
-                        prop.status.value,
-                        prop.evidence_tweet_id,
-                        prop.evidence_text,
-                        prop.confidence,
-                        (prop.confirmed_at or datetime.now(timezone.utc)).isoformat(),
-                    ),
-                )
             await conn.commit()
         except Exception as e:
             raise DatabaseError(

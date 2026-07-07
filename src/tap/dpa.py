@@ -184,7 +184,7 @@ class DPAFrameManager:
             ValueError: If the question targets multiple properties.
         """
         if not await self.enforce_single_property(binary_question):
-            log.warning("compound_question_rejected", question=binary_question[:80])
+            raise ValueError(f"Compound question rejected: {binary_question[:80]}")
 
         prefix = await self.compose_probe_prefix()
         # Choose a procedural template
