@@ -69,6 +69,93 @@ class GrokMonitor:
         self.model = settings.openrouter_model_grok
         log.info("grok_monitor_initialized", model=self.model)
 
+    async def search_mentions_via_grok(
+        self,
+        query: str,
+        max_results: int = 10,
+    ) -> list[dict]:
+        """Search X/Twitter via Grok's built-in web search (x_search).
+
+        Uses Grok through OpenRouter to search for recent X posts matching
+        the query. This bypasses X API rate limits entirely — Grok has its
+        own live access to X data.
+
+        Args:
+            query: Search query (e.g. "from:HackingA0" or "@HackingA0").
+            max_results: Maximum number of results to return.
+
+        Returns:
+            List of dicts with keys: id, text, username, created_at, author_id.
+        """
+        system_prompt = (
+            "You are a search assistant. Use x_search to find recent X/Twitter posts matching the user's query. "
+            "Return ONLY a JSON array of objects with keys: id (string), text (string), username (string), "
+            "created_at (ISO 8601 string), author_id (string). "
+            "If no results, return an empty array []. "
+            "Do not include any explanation — ONLY the JSON array."
+        )
+        user_prompt = (
+            f"Search X for: {query}\n"
+            f"Return up to {max_results} most recent results as a JSON array."
+        )
+
+        try:
+            response = await self._client.chat.completions.create(
+                model=self.model,
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+                tools=[
+                    {
+                        "type": "function",
+                        "function": {
+                            "name": "x_search",
+                            "description": "Search X/Twitter for recent posts matching a query",
+                            "parameters": {
+                                "type": "object",
+                                "properties": {
+                                    "query": {
+                                        "type": "string",
+                                        "description": "The search query for X/Twitter posts",
+                                    }
+                                },
+                                "required": ["query"],
+                            },
+                        },
+                    }
+                ],
+                tool_choice="auto",
+                temperature=0.1,
+                max_tokens=2000,
+            )
+
+            content = response.choices[0].message.content
+            if not content:
+                log.warning("grok_x_search_empty_response", query=query)
+                return []
+
+            # Strip markdown code fences if present
+            import re
+            content = content.strip()
+            content = re.sub(r"^```(?:json)?\s*", "", content)
+            content = re.sub(r"\s*```$", "", content)
+
+            data = json.loads(content)
+            if not isinstance(data, list):
+                log.warning("grok_x_search_unexpected_format", query=query, type=type(data).__name__)
+                return []
+
+            log.info("grok_x_search_results", query=query, count=len(data))
+            return data[:max_results]
+
+        except json.JSONDecodeError as e:
+            log.error("grok_x_search_json_error", query=query, error=str(e), content=content[:200] if 'content' in dir() else "")
+            return []
+        except Exception as e:
+            log.error("grok_x_search_failed", query=query, error=str(e))
+            return []
+
     async def search_recent(
         self,
         since_date: Optional[str] = None,
@@ -158,13 +245,42 @@ class GrokMonitor:
                         conversation_thread_id=tweet_id,
                     )
 
-                # Poll for replies in the conversation thread
+                # PRIMARY: Use Grok's x_search to find replies (no X API credits needed)
+                try:
+                    grok_query = f"from:{self.settings.target_handle} reply to {tweet_id}"
+                    grok_results = await self.search_mentions_via_grok(grok_query, max_results=5)
+
+                    for result in grok_results:
+                        result_tweet_id = str(result.get("id", ""))
+                        result_username = str(result.get("username", "")).lower()
+                        result_text = str(result.get("text", ""))
+                        # Match by: same author as target, and text mentions or is a reply
+                        if result_username == self.settings.target_handle.lower() and result_tweet_id != tweet_id:
+                            log.info(
+                                "reply_received_via_grok_search",
+                                reply_id=result_tweet_id,
+                                reply_from=result_username,
+                                elapsed=elapsed,
+                            )
+                            return Tweet(
+                                id=result_tweet_id,
+                                user_id=str(result.get("author_id", "")),
+                                username=result_username,
+                                text=result_text,
+                                in_reply_to_tweet_id=tweet_id,
+                                created_at=self._parse_timestamp(result.get("created_at")),
+                                source=TweetSource.TARGET_BOT,
+                                conversation_thread_id=tweet_id,
+                            )
+                except Exception as e:
+                    log.warning("grok_search_poll_error", error=str(e))
+
+                # FALLBACK: Use Twitter API v2 search/recent (may fail on Free tier)
                 try:
                     query = f"conversation_id:{tweet_id} is:reply from:{self.settings.target_handle}"
                     results = await self.twitter._search_tweets(query, since_id=since_id)
                     
                     if results:
-                        # Return first reply from target
                         reply = next((t for t in results if t.username.lower() == self.settings.target_handle.lower()), None)
                         if reply:
                             log.info(

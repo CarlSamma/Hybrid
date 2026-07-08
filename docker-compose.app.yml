@@ -23,6 +23,8 @@ services:
       - "8000:8000"
     env_file:
       - .env
+    volumes:
+      - ./.env:/app/.env
     environment:
       SERVICE_NAME: hydra-api
       NEO4J_URI: bolt://neo4j:7687

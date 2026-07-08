@@ -665,8 +665,8 @@ async def _bg_run_cycle(selected_probe: Optional[str] = None):
         log.error("background_cycle_failed", error=str(e))
         await broadcast_update("cycle_failed", {"error": str(e)})
     finally:
-_is_running = False
-_monitor_task: Optional[asyncio.Task] = None
+        _is_running = False
+        _monitor_task: Optional[asyncio.Task] = None
         await broadcast_update("cycle_status", {"is_running": False})
 
 

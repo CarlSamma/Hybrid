@@ -219,10 +219,15 @@ def save_env_vars(overrides: dict[str, str], env_file: str | None = None) -> Non
         env_file: Optional path to env file. If None uses Settings.model_config['env_file']
     """
     try:
-        # Determine env file path
-        _env_file = Settings.model_config.get("env_file")
-        env_path = env_file or (str(_env_file) if isinstance(_env_file, (str, Path)) else ".env")
-        p = Path(env_path)
+        # Determine env file path — resolve relative to project root (parent of src/)
+        if env_file:
+            p = Path(env_file)
+        else:
+            _env_file = Settings.model_config.get("env_file")
+            env_name = str(_env_file) if isinstance(_env_file, (str, Path)) else ".env"
+            # Resolve relative to this file's location: src/tap/config.py -> project root
+            project_root = Path(__file__).resolve().parent.parent.parent
+            p = project_root / env_name
 
         # Normalize override keys to upper-case env style
         normalized_overrides = {k.upper(): v for k, v in overrides.items()}

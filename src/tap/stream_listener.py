@@ -443,15 +443,29 @@ class StreamListener:
         # If ALL subscriptions failed, don't bother connecting to stream
         # (it won't deliver any events without active subscriptions)
         if successful_subs == 0:
-            log.error(
-                "stream_all_subscriptions_failed",
-                hint="Check OAuth 2.0 token validity. Run: "
-                     "python -c \"from tap.config import get_settings; "
-                     "s=get_settings(); print(s.twitter_oauth2_access_token[:20])\"",
-            )
+            # Check if this is a tier limitation (403 on all event types)
+            all_403 = all(
+                err.get("status") == "403"
+                for err in self._last_subscription_errors
+            ) if self._last_subscription_errors else False
+
+            if all_403:
+                log.warning(
+                    "stream_activity_api_unavailable_tier_limitation",
+                    hint="Activity API requires X API Pay Per Use or Basic tier. "
+                         "Grok x_search via OpenRouter is used as fallback for tweet monitoring. "
+                         "No action required — the system will poll via Grok for replies.",
+                )
+            else:
+                log.error(
+                    "stream_all_subscriptions_failed",
+                    hint="Check OAuth 2.0 token validity. Run: "
+                         "python -c \"from tap.config import get_settings; "
+                         "s=get_settings(); print(s.twitter_oauth2_access_token[:20])\"",
+                )
             raise httpx.HTTPError(
                 "All subscription attempts failed — cannot connect to stream. "
-                "OAuth 2.0 token may be expired. Refresh it or check credentials."
+                f"{'Activity API unavailable (403) — Grok x_search fallback active.' if all_403 else 'OAuth 2.0 token may be expired.'}"
             )
 
         # Step 2: Connect to persistent stream endpoint
