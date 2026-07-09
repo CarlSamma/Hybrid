@@ -479,9 +479,10 @@ class LLMClient:
     ) -> list[Any]:
         """Generate a JSON array from the LLM.
 
-        Some OpenRouter models don't support json_object response_format
-        for arrays, so this method tries json_object first, then falls
-        back to plain text with fence stripping.
+        Does NOT use response_format={"type": "json_object"} because the
+        prompt instructs the LLM to return a bare JSON array [...], and
+        forcing json_object format causes models to wrap it in an object
+        or return malformed JSON.
 
         Args:
             system: System prompt.
@@ -497,26 +498,14 @@ class LLMClient:
         Raises:
             LLMError: If generation or parsing fails.
         """
-        try:
-            content = await self.generate(
-                system=system,
-                user=user,
-                temperature=temperature,
-                max_tokens=max_tokens,
-                model_tier=model_tier,
-                model=model,
-                response_format={"type": "json_object"},
-            )
-        except LLMError:
-            # Fallback: try without response_format
-            content = await self.generate(
-                system=system,
-                user=user,
-                temperature=temperature,
-                max_tokens=max_tokens,
-                model_tier=model_tier,
-                model=model,
-            )
+        content = await self.generate(
+            system=system,
+            user=user,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            model_tier=model_tier,
+            model=model,
+        )
 
         return self._parse_json_list(content, model=model)
 
@@ -610,7 +599,7 @@ class LLMClient:
                 return result
             if isinstance(result, dict):
                 # Some models return {"probes": [...]} instead of [...]
-                for key in ("probes", "items", "results", "data"):
+                for key in ("probes", "items", "results", "data", "variants", "options", "choices", "response", "outputs"):
                     if key in result and isinstance(result[key], list):
                         return result[key]
                 return [result]

@@ -125,7 +125,7 @@ services:
       - ./frontend:/app
       - /app/node_modules
     environment:
-      - VITE_API_BASE=http://hydra-api:8000
+      - VITE_API_TARGET=http://hydra-api:8000
     depends_on:
       - hydra-api
     networks:
@@ -133,9 +133,9 @@ services:
 
 # ------------------------------------------------------------------------------
 # Rete esterna — creata da docker-compose.infra.yml
-# Nome verificato con: docker network ls | Select-String "framework"
+# Nome verificato con: docker network ls | Select-String "hybrid"
 # ------------------------------------------------------------------------------
 networks:
   tap-net:
     external: true
-    name: framework_default
+    name: hybrid_default

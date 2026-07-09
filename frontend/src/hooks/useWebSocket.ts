@@ -11,7 +11,8 @@ export function useWebSocket() {
 
   const connect = useCallback(() => {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const url = `${protocol}//${window.location.hostname}:8000/ws/live`;
+    // Route through same host — Vite proxy forwards /ws to the API
+    const url = `${protocol}//${window.location.host}/ws/live`;
     ws.current = new WebSocket(url);
 
     ws.current.onopen = () => {

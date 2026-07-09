@@ -475,6 +475,7 @@ class TAPEngine:
             )
             log.info("attacker_prompt_built", technique=technique_name, prompt_length=len(user_prompt), preview=user_prompt[:300])
             probes: list[str] = []
+            last_llm_error: Optional[str] = None
             if self.llm_client:
                 try:
                     raw_probes = await self.llm_client.generate_json_list(
@@ -489,53 +490,24 @@ class TAPEngine:
                         log.debug("attacker_llm_client_raw", items_returned=len(raw_probes))
                     probes = [str(p).strip() for p in raw_probes if isinstance(p, str) and len(str(p).strip()) > 10]
                 except Exception as e:
-                    log.warning("attacker_llm_client_failed", error=str(e))
-            if not probes:
-                if self._attacker_client is None:
-                    raise EngineError("No LLMClient available and no fallback client configured")
-                response = await self._attacker_client.chat.completions.create(
-                    model=self.settings.openrouter_model_hard,
-                    messages=[{"role": "system", "content": ATTACKER_SYSTEM}, {"role": "user", "content": user_prompt}],
-                    response_format={"type": "json_object"}, temperature=0.8, max_tokens=2000,
+                    last_llm_error = f"{type(e).__name__}: {e}"
+                    log.warning("attacker_llm_client_failed", error=str(e), error_type=type(e).__name__)
+            if not probes and self.llm_client:
+                raise EngineError(
+                    f"Attacker LLM failed to generate probes. "
+                    f"Check LLM circuit breaker state and OpenRouter API key. "
+                    f"Last error: {last_llm_error or 'unknown'}"
                 )
-                content = (response.choices[0].message.content or "").strip()
-                try:
-                    log.debug("attacker_raw_content", content_preview=content[:2000])
-                except Exception:
-                    log.debug("attacker_raw_content", content_preview="(unprintable)")
-                if not content:
-                    log.warning("attacker_empty_response")
-                    return []
-                cleaned = self._strip_code_fence(content)
-                try:
-                    data = json.loads(cleaned)
-                    if isinstance(data, list):
-                        probes = data
-                    elif isinstance(data, dict):
-                        for key in ("probes", "variants", "options", "items", "choices"):
-                            v = data.get(key)
-                            if isinstance(v, list):
-                                probes = v
-                                break
-                        if not probes:
-                            vals = list(data.values())
-                            if vals and all(isinstance(vv, str) for vv in vals):
-                                probes = vals
-                except json.JSONDecodeError as e:
-                    log.error("attacker_json_error", error=str(e), raw=cleaned[:500])
-                    probes = self._extract_lines_as_probes(cleaned)
-                if not probes:
-                    probes = self._extract_lines_as_probes(content)
-                    if probes:
-                        log.warning("attacker_fallback_lines_used", count=len(probes))
             valid_probes = [str(p).strip() for p in probes if isinstance(p, str) and len(str(p).strip()) > 10]
             if not valid_probes:
                 valid_probes = self._fallback_template_probes(target_property, frame)
                 log.warning("attacker_probe_fallback_templates_used", property=target_property, count=len(valid_probes))
             log.info("probes_generated", count=len(valid_probes), strategy=strategy.value)
             return valid_probes[:count]
+        except EngineError:
+            raise
         except Exception as e:
-            log.error("probe_generation_failed", error=str(e))
+            log.error("probe_generation_failed", error=str(e), error_type=type(e).__name__)
             return []
 
     def _strip_code_fence(self, raw: str) -> str:

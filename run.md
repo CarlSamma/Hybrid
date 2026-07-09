@@ -224,11 +224,11 @@ Open in browser:
 After infrastructure is running, seed Neo4j with attack techniques:
 
 ```powershell
-# Option A: Run inside Docker
-docker exec -it tap-hydra-api py -m scripts.seed_vgenome
+# Option A: Run inside Docker (recommended)
+docker exec -it tap-hydra-api python scripts/seed_vgenome.py
 
-# Option B: Run locally (requires Python deps + Neo4j accessible)
-py -3 scripts/seed_vgenome.py
+# Option B: Run locally (requires neo4j pip package + Neo4j accessible on localhost:7687)
+$env:PYTHONPATH="src"; py -3 scripts/seed_vgenome.py
 ```
 
 This is idempotent — safe to re-run.
@@ -462,7 +462,7 @@ Invoke-RestMethod -Uri http://localhost:8000/health
 Start-Process http://localhost:3000
 
 # 6. Seed attack techniques (one-time)
-docker exec -it tap-hydra-api py -m scripts.seed_vgenome
+docker exec -it tap-hydra-api python scripts/seed_vgenome.py
 
 # 7. Verify X credentials
 py -3 scripts/verify_x_creds.py

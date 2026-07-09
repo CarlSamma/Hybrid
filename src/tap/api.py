@@ -79,7 +79,8 @@ async def lifespan(app: FastAPI):
     """Application lifespan: initialize and teardown modules."""
     global _db, _engine, _ssot, _dpa, _llm_client, _sanitiser, _strategy_selector
 
-    # Load .env into OS environment (sets OAUTHLIB_INSECURE_TRANSPORT=1 for local dev)
+    # Load .env into OS environment
+    # OAUTHLIB_INSECURE_TRANSPORT=1 must be in .env for local HTTP OAuth2
     from dotenv import load_dotenv
     load_dotenv()
 

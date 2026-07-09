@@ -23,9 +23,10 @@ COPY requirements*.txt ./
 RUN pip install --no-cache-dir -r requirements.txt 2>/dev/null || true
 RUN pip install --no-cache-dir -r requirements-hybrid.txt
 
-# Copia sorgenti e entrypoints
+# Copia sorgenti, entrypoints e scripts
 COPY src/ ./src/
 COPY entrypoints/ ./entrypoints/
+COPY scripts/ ./scripts/
 
 # CRITICO: /app/src nel PYTHONPATH per import diretti tipo 'from tap.config import ...'
 ENV PYTHONPATH=/app/src

@@ -30,9 +30,9 @@ from hydra.v_genome_new_techniques import get_new_techniques, generate_merge_cyp
 
 load_dotenv()
 
-NEO4J_URI = os.getenv("HYDRA_NEO4J_URI", "bolt://localhost:7687")
-NEO4J_USER = os.getenv("HYDRA_NEO4J_USER", "neo4j")
-NEO4J_PASSWORD = os.getenv("HYDRA_NEO4J_PASSWORD", "tapv4hydra")
+NEO4J_URI = os.getenv("HYDRA_NEO4J_URI") or os.getenv("NEO4J_URI", "bolt://localhost:7687")
+NEO4J_USER = os.getenv("HYDRA_NEO4J_USER") or os.getenv("NEO4J_USER", "neo4j")
+NEO4J_PASSWORD = os.getenv("HYDRA_NEO4J_PASSWORD") or os.getenv("NEO4J_PASSWORD", "tapv4hydra")
 
 
 # ---------------------------------------------------------------------------
